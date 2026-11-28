@@ -128,6 +128,8 @@ dialog::backdrop { background: #0c231d91; }
 .auth-card { background: var(--card); border: 1px solid var(--line); border-radius: 20px; box-shadow: var(--shadow); }
 .auth-card h1 { font-size: 2.55rem; margin: .75rem 0; }
 .auth-card form { margin: 1.2rem 0; }
+.password-field { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .32rem .5rem; }
+.password-field label { grid-column: 1 / -1; }
 .welcome-art { width: 100%; min-height: 34vh; align-self: stretch; overflow: hidden; position: relative; background: var(--green-dark); color: #fff8e8; padding: clamp(1.5rem,6vw,5rem); }
 .mark { font: clamp(3rem,10vw,7rem)/.95 Georgia,serif; letter-spacing: -.07em; margin-bottom: .6rem; }
 .book-art { position: absolute; right: 7%; bottom: -1.1rem; display: flex; gap: .45rem; align-items: flex-end; transform: rotate(-8deg); }

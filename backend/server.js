@@ -17,7 +17,7 @@ const origins = new Set([app.origin,standalone.origin]);
 const assets = new Map([
   ['/', ['index.html','text/html']], ['/index.html',['index.html','text/html']],
   ['/styles.css',['styles.css','text/css']], ['/app.js',['app.js','text/javascript']],
-  ['/config.js',['config.js','text/javascript']], ['/sw.js',['sw.js','text/javascript']],
+  ['/config.js',['config.js','text/javascript']], ['/signin.js',['signin.js','text/javascript']], ['/sw.js',['sw.js','text/javascript']],
   ['/capture.js',['capture.js','text/javascript']], ['/locale.js',['locale.js','text/javascript']], ['/manifest.webmanifest',['manifest.webmanifest','application/manifest+json']],
   ...[180,192,512].map(size => ['/assets/icon-'+size+'.png',['assets/icon-'+size+'.png','image/png']])
 ]);
@@ -34,13 +34,21 @@ function signIn(res, challenge, client, language, status = 200, message = '') {
   const destination = client === 'standalone' ? standalone : app;
   res.writeHead(status, {'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':csp+' '+destination.origin});
   res.end(`<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#153d32"><title>${t('Staff sign-in')} · Folio</title><link rel="stylesheet" href="/styles.css"><link rel="icon" href="/assets/icon-192.png"></head>
+    <meta name="theme-color" content="#153d32"><title>${t('Staff sign-in')} · Folio</title><link rel="stylesheet" href="/styles.css"><link rel="icon" href="/assets/icon-192.png"><script defer src="/signin.js"></script></head>
     <body class="auth"><main class="auth-card"><img src="/assets/icon-192.png" width="64" height="64" alt=""><h1>${t('Staff sign-in')}</h1>
     <p>${t('Sign in with your library staff account.')}</p>
     ${message ? '<p role="alert" class="notice error">'+t(message)+'</p>' : ''}
     <form class="stack" method="post" action="/signin"><input type="hidden" name="challenge" value="${challenge}"><input type="hidden" name="client" value="${client}"><input type="hidden" name="lang" value="${language}">
     <label>${t('Username')}<input required autocomplete="username" name="username" maxlength="40" autocapitalize="none"></label>
-    <label>${t('Password')}<input required autocomplete="current-password" type="password" name="password" maxlength="128"></label>
+    <div class="password-field"><label for="staff-password">${t('Password')}</label>
+    <input id="staff-password" required autocomplete="current-password" type="password" name="password" maxlength="128" spellcheck="false" autocapitalize="none">
+    <button id="password-visibility" class="icon-button" type="button" hidden aria-controls="staff-password"
+      aria-label="${t('Show password')}" title="${t('Show password')}" data-show="${t('Show password')}" data-hide="${t('Hide password')}">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/>
+        <path class="password-eye-slash" d="M3 3l18 18" hidden/>
+      </svg>
+    </button></div>
     <button class="primary">${t('Sign in')}</button></form><div class="actions"><a class="text-button" href="${htmlEscape(back.href)}">${t('Back to Folio')}</a>
     <a class="secondary" href="${htmlEscape(languageLink)}" lang="${alternate}">${alternate === 'el' ? 'Ελληνικά' : 'English'}</a></div></main></body></html>`);
 }

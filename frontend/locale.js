@@ -157,6 +157,8 @@ const greek = {
   'Account password': 'Κωδικός λογαριασμού',
   'Copy this generated password and share it privately with the librarian. It is displayed here once.': 'Αντιγράψτε τον κωδικό και κοινοποιήστε τον ιδιωτικά στον βιβλιοθηκονόμο. Εμφανίζεται μόνο μία φορά.',
   'Password': 'Κωδικός πρόσβασης',
+  'Show password': 'Εμφάνιση κωδικού',
+  'Hide password': 'Απόκρυψη κωδικού',
   'Done': 'Έτοιμο',
   'Add staff account': 'Προσθήκη λογαριασμού προσωπικού',
   'Username': 'Όνομα χρήστη',
