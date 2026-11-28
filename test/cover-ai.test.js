@@ -22,14 +22,13 @@ test('AI suggestions preserve Greek text and omit uncertain or invalid fields', 
 
 test('Workers AI receives only the cover and fixed prompt and can refuse at its quota', async () => {
   const result = await identifyCover(sample,async (url,options) => {
-    assert.match(url,/^https:\/\/api\.cloudflare\.com\/client\/v4\/accounts\/[^/]+\/ai\/v1\/chat\/completions$/);
+    assert.match(url,/^https:\/\/api\.cloudflare\.com\/client\/v4\/accounts\/[^/]+\/ai\/run\/@cf\/google\/gemma-4-26b-a4b-it$/);
     const body = JSON.parse(options.body);
     assert.equal(options.method,'POST');
     assert.equal(body.store,false);
     assert.equal(body.messages[0].content.length,2);
     assert.deepEqual(body.messages[0].content[1],{type:'image_url',image_url:{url:sample}});
-    assert.equal(body.model,'@cf/qwen/qwen3.8-27b');
-    return Response.json({choices:[{message:{content:JSON.stringify({title:'Ο Χάρι Πότερ'})}}]});
+    return Response.json({success:true,result:{choices:[{message:{content:JSON.stringify({title:'Ο Χάρι Πότερ'})}}]}});
   });
   assert.deepEqual(result,{title:'Ο Χάρι Πότερ',author:null,publisher:null});
   assert.equal(await identifyCover(sample,async () => new Response(null,{status:429})),null);

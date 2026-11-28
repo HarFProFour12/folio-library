@@ -1,6 +1,6 @@
 import {query} from './db.js';
 
-const model = '@cf/qwen/qwen3.8-27b';
+const model = '@cf/google/gemma-4-26b-a4b-it';
 const instruction = [
   'Identify the book edition from its front cover. Transcribe its title, author and publisher only when visually supported.',
   'Preserve the language and script printed on the cover, including Greek. Join title and subtitle if both are legible.',
@@ -41,14 +41,14 @@ export async function reserveCoverRequest() {
 }
 
 export async function identifyCover(image, request = fetch) {
-  const endpoint = 'https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID+'/ai/v1/chat/completions';
+  const endpoint = 'https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID+'/ai/run/'+model;
   const response = await request(endpoint,{
     method:'POST',
     redirect:'error',
     headers:{Authorization:'Bearer '+process.env.CLOUDFLARE_WORKERS_AI_TOKEN,'Content-Type':'application/json'},
     body:JSON.stringify({
-      model, store:false, temperature:0, max_completion_tokens:400,
-      reasoning_effort:'low',
+      store:false, temperature:0, max_tokens:400,
+      options:{rejectIfBusy:true},
       messages:[{role:'user',content:[
         {type:'text',text:instruction},
         {type:'image_url',image_url:{url:image}}
@@ -57,7 +57,17 @@ export async function identifyCover(image, request = fetch) {
     signal:AbortSignal.timeout(25000)
   });
   if (response.status === 429) return null;
-  if (!response.ok) throw new Error('Cloudflare could not identify the cover');
-  const completion = await response.json();
-  return parseCoverSuggestion(completion.choices?.[0]?.message?.content ?? completion.result?.choices?.[0]?.message?.content);
+  const completion = await response.json().catch(() => null);
+  if (!response.ok || completion?.success === false) {
+    const code = completion?.errors?.[0]?.code;
+    console.warn('Cover AI provider rejected request',response.status,Number.isInteger(code) ? code : '');
+    throw new Error('Cloudflare rejected the cover request');
+  }
+  const content = completion?.result?.choices?.[0]?.message?.content ?? completion?.result?.response;
+  try {
+    return parseCoverSuggestion(content);
+  } catch {
+    console.warn('Cover AI provider returned an invalid suggestion');
+    throw new Error('Cloudflare returned an invalid cover suggestion');
+  }
 }
