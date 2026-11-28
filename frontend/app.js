@@ -1,6 +1,6 @@
-import {API_ORIGIN, SIGNIN_CLIENT} from './config.js?v=6';
-import {aiCoverImage, barcode, coverImage, recognize} from './capture.js?v=6';
-import {locale, normalizeLanguage, translate} from './locale.js?v=6';
+import {API_ORIGIN, SIGNIN_CLIENT} from './config.js?v=7';
+import {aiCoverImage, barcode, coverImage, recognize} from './capture.js?v=7';
+import {locale, normalizeLanguage, translate} from './locale.js?v=7';
 
 const requestedLanguage = new URLSearchParams(location.search).get('lang');
 let savedLanguage;
@@ -66,7 +66,19 @@ const apiOrigin = API_ORIGIN || (['localhost','127.0.0.1'].includes(location.hos
 const apiHosted = apiOrigin === location.origin;
 const getSession = key => sessionStorage.getItem('folio-'+key);
 const setSession = (key,value) => value ? sessionStorage.setItem('folio-'+key,value) : sessionStorage.removeItem('folio-'+key);
-let session = getSession('session');
+const rememberedSessionKey = 'folio-remembered-session';
+function rememberedSession() {
+  try { return localStorage.getItem(rememberedSessionKey); } catch { return null; }
+}
+function setRememberedSession(value) {
+  try {
+    if (value) localStorage.setItem(rememberedSessionKey,value);
+    else localStorage.removeItem(rememberedSessionKey);
+  } catch {
+    // The current tab still works if the browser blocks persistent storage.
+  }
+}
+let session = getSession('session') || rememberedSession();
 let staff;
 let page = '';
 let generation = 0;
@@ -193,6 +205,7 @@ function signOutLocal(message=t('Signed out.')) {
   page = '';
   generation++;
   setSession('session',null);
+  setRememberedSession(null);
   $('#shell').hidden = true;
   $('#signin').hidden = false;
   $('#auth-status').textContent = message;
@@ -226,8 +239,10 @@ async function init() {
       setSession('verifier',null);
       if (!verifier) throw new Error(t('Open staff sign-in from this same browser tab.'));
       $('#auth-status').textContent = t('Completing sign-in…');
-      ({token:session} = await api('/session',{method:'POST',data:{code:grant,verifier}}));
+      const result = await api('/session',{method:'POST',data:{code:grant,verifier}});
+      session = result.token;
       setSession('session',session);
+      setRememberedSession(result.remember ? session : null);
     }
     if (session) {
       $('#auth-status').textContent = t('Connecting to the shared library…');

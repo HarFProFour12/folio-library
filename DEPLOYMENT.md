@@ -40,7 +40,7 @@ For iPhone installation, open **Open the iPhone install version** from the Pages
 
 ## Operational notes
 
-- Staff sessions expire after 12 hours and are stored per browser tab. Signing out while connected revokes that session in PostgreSQL. Disabling a staff account or resetting its password revokes its existing sessions.
+- Staff sessions expire after 12 hours by default. Selecting **Keep me signed in on this device** saves a session in that browser for up to 30 days. Signing out while connected revokes that session in PostgreSQL. Disabling a staff account or resetting its password revokes its existing sessions.
 - Each checkout locks the copy record and a partial unique index prevents multiple open loans. A database trigger updates availability in the same transaction as loan creation or return. Historical loans remain visible after archiving a title.
 - Private API data is fetched with `no-store`. The service worker caches the static shell only. When offline, the page warns that displayed data may have changed and requires reconnection before committing any inventory or loan updates.
 - Use [the backup procedure](BACKUPS.md) regularly. CSV files are for inventory and reporting.

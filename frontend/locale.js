@@ -169,6 +169,7 @@ const greek = {
   'Password': 'Κωδικός πρόσβασης',
   'Show password': 'Εμφάνιση κωδικού',
   'Hide password': 'Απόκρυψη κωδικού',
+  'Keep me signed in on this device': 'Να παραμείνω συνδεδεμένος σε αυτή τη συσκευή',
   'Done': 'Έτοιμο',
   'Add staff account': 'Προσθήκη λογαριασμού προσωπικού',
   'Username': 'Όνομα χρήστη',

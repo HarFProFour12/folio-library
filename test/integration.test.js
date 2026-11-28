@@ -32,17 +32,18 @@ test('five accounts share a PostgreSQL catalogue and can only loan one copy once
     assert.equal(res.status,200,JSON.stringify(body));
     return body;
   };
-  async function signIn(username,password) {
+  async function signIn(username,password,remember=false) {
     const verifier = randomBytes(32).toString('base64url');
     const challenge = createHash('sha256').update(verifier).digest('hex');
     const response = await fetch(base+'/signin',{
-      method:'POST',redirect:'manual',body:new URLSearchParams({username,password,challenge})
+      method:'POST',redirect:'manual',body:new URLSearchParams({username,password,challenge,...(remember?{remember_device:'1'}:{})})
     });
     assert.equal(response.status,303);
     const code = new URLSearchParams(new URL(response.headers.get('location')).hash.slice(1)).get('code');
     const invalid = await call('/session',null,'POST',{code,verifier:randomBytes(32).toString('base64url')});
     assert.equal(invalid.status,401);
-    const {token} = await ok('/session',null,'POST',{code,verifier});
+    const {token,remember:remembered} = await ok('/session',null,'POST',{code,verifier});
+    assert.equal(remembered,remember);
     assert.equal((await call('/session',null,'POST',{code,verifier})).status,401);
     assert.equal((await ok('/me',token)).username,username);
     return token;
@@ -55,7 +56,7 @@ test('five accounts share a PostgreSQL catalogue and can only loan one copy once
 
   assert.equal((await call('/dashboard')).status,401);
   assert.equal((await call('/dashboard',null,'GET',null,{Origin:'https://untrusted.example'})).status,403);
-  const adminSession = await signIn(admin,setup.trim().split(' ').at(-1));
+  const adminSession = await signIn(admin,setup.trim().split(' ').at(-1),true);
   const sessions = [adminSession];
   for (let slot=1; slot<=4; slot++) {
     const username = 'staff'+slot+'-'+suffix;

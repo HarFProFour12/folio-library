@@ -25,7 +25,7 @@ const csp = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 's
 const codePattern = /^[A-Za-z0-9_-]{43}$/;
 const challengePattern = /^[a-f0-9]{64}$/;
 const htmlEscape = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-function signIn(res, challenge, client, language, status = 200, message = '') {
+function signIn(res, challenge, client, language, status = 200, message = '', rememberDevice = false) {
   const t = message => htmlEscape(translate(language,message));
   const alternate = language === 'el' ? 'en' : 'el';
   const languageLink = '/signin?'+new URLSearchParams({challenge,client,lang:alternate});
@@ -49,6 +49,7 @@ function signIn(res, challenge, client, language, status = 200, message = '') {
         <path class="password-eye-slash" d="M3 3l18 18" hidden/>
       </svg>
     </button></div>
+    <label class="check"><input type="checkbox" name="remember_device" value="1"${rememberDevice ? ' checked' : ''}> ${t('Keep me signed in on this device')}</label>
     <button class="primary">${t('Sign in')}</button></form><div class="actions"><a class="text-button" href="${htmlEscape(back.href)}">${t('Back to Folio')}</a>
     <a class="secondary" href="${htmlEscape(languageLink)}" lang="${alternate}">${alternate === 'el' ? 'Ελληνικά' : 'English'}</a></div></main></body></html>`);
 }
@@ -78,16 +79,17 @@ const server = createServer(async (req,res) => {
         const client = clientType(data.get('client'));
         const destination = new URL(client === 'standalone' ? standalone : app);
         const language = normalizeLanguage(data.get('lang'));
+        const rememberDevice = data.get('remember_device') === '1';
         if (data.has('lang')) destination.searchParams.set('lang',language);
         if (challengePattern.test(challenge)) {
           try {
             const forwarded = process.env.RENDER === 'true' ? req.headers['x-forwarded-for']?.split(',').at(-1)?.trim() : '';
-            const code = await login(data.get('username'),data.get('password'),forwarded || req.socket.remoteAddress,challenge);
+            const code = await login(data.get('username'),data.get('password'),forwarded || req.socket.remoteAddress,challenge,rememberDevice);
             res.writeHead(303,{Location:destination.href+'#code='+code});
             return res.end();
           } catch (error) {
             if (!(error instanceof HttpError)) console.error('Sign-in database error',error.code);
-            return signIn(res,challenge,client,language,error.status || 503,error.status ? error.message : 'Sign-in is temporarily unavailable. Please try again.');
+            return signIn(res,challenge,client,language,error.status || 503,error.status ? error.message : 'Sign-in is temporarily unavailable. Please try again.',rememberDevice);
           }
         }
       }
@@ -108,16 +110,19 @@ const server = createServer(async (req,res) => {
         try { data = JSON.parse(body); } catch { throw new HttpError(400,'Invalid JSON.'); }
         if (typeof data?.code !== 'string' || typeof data?.verifier !== 'string' || !codePattern.test(data.code) || !codePattern.test(data.verifier)) throw new HttpError(400,'Invalid sign-in code.');
         const secret = token();
-        await transaction(async db => {
+        const remember = await transaction(async db => {
           const args = [digest(data.code),digest(data.verifier)];
-          const {rows:[grant]} = await db.query('SELECT librarian_id FROM login_grants WHERE code_hash=$1 AND challenge=$2 AND expires_at>now()',args);
+          const {rows:[grant]} = await db.query('SELECT librarian_id,remember_device FROM login_grants WHERE code_hash=$1 AND challenge=$2 AND expires_at>now()',args);
           if (!grant) throw new HttpError(401,'Sign-in expired. Please start again.');
           const {rows:[staff]} = await db.query('SELECT active FROM librarians WHERE id=$1 FOR UPDATE',[grant.librarian_id]);
           const {rowCount} = await db.query('DELETE FROM login_grants WHERE code_hash=$1 AND challenge=$2 AND expires_at>now()',args);
           if (!staff.active || !rowCount) throw new HttpError(401,'Sign-in expired. Please start again.');
-          await db.query("INSERT INTO sessions VALUES ($1,$2,now()+interval '12 hours')",[digest(secret),grant.librarian_id]);
+          await db.query(`INSERT INTO sessions(token_hash,librarian_id,expires_at)
+            VALUES ($1,$2,now()+CASE WHEN $3 THEN interval '30 days' ELSE interval '12 hours' END)`,
+          [digest(secret),grant.librarian_id,grant.remember_device]);
+          return grant.remember_device;
         });
-        return json(200,{token:secret});
+        return json(200,{token:secret,remember});
       }
       const user = await authenticate(req);
       if (pathname.startsWith('/api/staff') && req.method !== 'GET' && origin && origin !== standalone.origin) {

@@ -68,7 +68,7 @@ export async function authenticate(req) {
   return {...user, hash};
 }
 
-export async function login(username, password, ip, challenge) {
+export async function login(username, password, ip, challenge, rememberDevice) {
   username = String(username ?? '').trim().toLowerCase();
   if (!usernamePattern.test(username) || typeof password !== 'string' || password.length < 12 || password.length > 128) {
     fail(401,'Incorrect username or password.');
@@ -88,7 +88,8 @@ export async function login(username, password, ip, challenge) {
   await transaction(async db => {
     const {rows:[current]} = await db.query('SELECT active,password_hash FROM librarians WHERE id=$1 FOR UPDATE',[user.id]);
     if (!current.active || current.password_hash !== user.password_hash) fail(401,'Incorrect username or password.');
-    await db.query("INSERT INTO login_grants VALUES ($1,$2,$3,now()+interval '2 minutes')",[digest(secret),challenge,user.id]);
+    await db.query(`INSERT INTO login_grants(code_hash,challenge,librarian_id,expires_at,remember_device)
+      VALUES ($1,$2,$3,now()+interval '2 minutes',$4)`,[digest(secret),challenge,user.id,rememberDevice]);
     await db.query('DELETE FROM sessions WHERE expires_at<=now()');
     await db.query('DELETE FROM login_grants WHERE expires_at<=now()');
     await db.query('DELETE FROM login_limits WHERE expires_at<=now()');
