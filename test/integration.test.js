@@ -70,10 +70,17 @@ test('five accounts share a PostgreSQL catalogue and can only loan one copy once
   assert.match(book.internal_code,/^B\d{4,}$/);
   const matches = await ok('/books',sessions[2],'POST',{...record,title:record.title.toUpperCase()});
   assert.equal(matches.duplicates[0].id,book.id);
-  const secondCopy = await ok('/books',sessions[2],'POST',{...record,existing_id:book.id});
+  const secondCopy = await ok('/books',sessions[2],'POST',{condition:'Good',existing_id:book.id});
   assert.notEqual(book.internal_code,secondCopy.internal_code);
   const details = await ok('/books/'+book.id,sessions[3]);
   assert.equal(details.copies.length,2);
+  assert.equal(details.copies.find(copy => copy.internal_code===secondCopy.internal_code).shelf_location,null);
+  await ok('/copies/'+book.internal_code,sessions[2],'PUT',{condition:'Fair'});
+  const edited = await ok('/copies/'+book.internal_code,sessions[2]);
+  assert.equal(edited.shelf_location,'QA-1');
+  assert.equal(edited.condition,'Fair');
+  const withoutShelf = await ok('/books',sessions[3],'POST',{title:'Unshelved '+suffix,author:'Library Test',condition:'Good'});
+  assert.equal((await ok('/copies/'+withoutShelf.internal_code,sessions[3])).shelf_location,null);
   assert.equal((await ok('/books?q='+book.internal_code+'&shelf=QA-1&status=available',sessions[4])).books[0].id,book.id);
   await ok('/books/'+book.id,sessions[1],'PUT',{...record,version:details.version,keep_cover:true});
   assert.equal((await call('/books/'+book.id,sessions[2],'PUT',{...record,version:details.version})).status,409);

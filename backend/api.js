@@ -33,7 +33,7 @@ function id(value) {
   return Number(value);
 }
 function copyFields(data) {
-  const shelf = field(data, 'shelf_location', 'Shelf', 80);
+  const shelf = field(data, 'shelf_location', 'Shelf', 80, false) || null;
   if (!['Excellent','Good','Fair','Poor'].includes(data.condition)) invalid('Choose a condition.');
   return [shelf, data.condition];
 }
@@ -167,7 +167,7 @@ export async function route(req, path, params, user) {
         AND (($2='' AND $3='') OR EXISTS (SELECT 1 FROM copies match WHERE match.book_id=b.id
           AND ($2='' OR match.shelf_location=$2) AND ($3='' OR match.status=$3)))
         GROUP BY b.id ORDER BY lower(b.title),b.id`,[search,shelf,availability,archive]),
-      query('SELECT DISTINCT c.shelf_location FROM copies c JOIN books b ON b.id=c.book_id WHERE (b.archived_at IS NOT NULL)=$1 ORDER BY 1',[archive])
+      query('SELECT DISTINCT c.shelf_location FROM copies c JOIN books b ON b.id=c.book_id WHERE (b.archived_at IS NOT NULL)=$1 AND c.shelf_location IS NOT NULL ORDER BY 1',[archive])
     ]);
     return {books,shelves:shelves.map(row => row.shelf_location)};
   }
@@ -233,7 +233,7 @@ export async function route(req, path, params, user) {
     return {...copy,today:today()};
   }
   if (copyMatch && method === 'PUT') {
-    const {rowCount} = await query('UPDATE copies SET shelf_location=$1,condition=$2 WHERE internal_code=$3',[...copyFields(data),copyMatch[1].toUpperCase()]);
+    const {rowCount} = await query('UPDATE copies SET shelf_location=COALESCE($1,shelf_location),condition=$2 WHERE internal_code=$3',[...copyFields(data),copyMatch[1].toUpperCase()]);
     if (!rowCount) missing('Copy');
     return {};
   }

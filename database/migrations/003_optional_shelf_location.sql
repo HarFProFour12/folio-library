@@ -1,0 +1,1 @@
+ALTER TABLE copies ALTER COLUMN shelf_location DROP NOT NULL;
