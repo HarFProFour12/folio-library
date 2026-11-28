@@ -54,7 +54,7 @@ export async function recognize(file, language, progress) {
     corePath: vendor(''),
     langPath: vendor(''),
     logger: info => {
-      if (info.status === 'recognizing text') progress('Reading cover… '+Math.round(info.progress*100)+'%');
+      if (info.status === 'recognizing text') progress('Reading cover… {percent}%',{percent:Math.round(info.progress*100)});
     }
   });
   try {

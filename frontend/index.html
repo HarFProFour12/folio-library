@@ -17,19 +17,19 @@
   <script type="module" src="./app.js"></script>
 </head>
 <body>
-  <a class="skip" href="#main">Skip to content</a>
+  <a data-l10n class="skip" href="#main">Skip to content</a>
   <div id="signin" class="welcome">
-    <div class="welcome-art"><div class="mark">Folio<span>.</span></div><span class="overline">LIBRARY MANAGEMENT</span><div class="book-art" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div></div>
-    <main class="welcome-copy"><h1>Your library,<br>in good order.</h1><p>One shared catalogue for your collection and the people who look after it.</p><button class="primary" id="sign-in">Staff sign-in</button><p id="auth-status" class="muted" role="status"></p></main>
+    <div class="welcome-art"><div class="mark">Folio<span>.</span></div><span data-l10n class="overline">LIBRARY MANAGEMENT</span><div class="book-art" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div></div>
+    <main class="welcome-copy"><h1><span data-l10n>Your library,</span><br><span data-l10n>in good order.</span></h1><p data-l10n>One shared catalogue for your collection and the people who look after it.</p><div class="actions welcome-actions"><button data-l10n class="primary" id="sign-in">Staff sign-in</button><button class="secondary" type="button" data-language>Ελληνικά</button></div><p id="auth-status" class="muted" role="status"></p></main>
   </div>
   <div id="shell" hidden>
     <aside class="sidebar">
-      <a class="brand" href="#dashboard"><img src="./assets/icon-192.png" alt="" width="38" height="38"><span>Folio<span class="brand-dot">.</span><small>LIBRARY MANAGEMENT</small></span></a>
+      <a class="brand" href="#dashboard"><img src="./assets/icon-192.png" alt="" width="38" height="38"><span>Folio<span class="brand-dot">.</span><small data-l10n>LIBRARY MANAGEMENT</small></span></a>
       <nav id="nav" aria-label="Main navigation"></nav>
       <div class="sidebar-foot"><span id="staff-initial" class="avatar"></span><div><strong id="username"></strong><small id="role"></small></div><button id="logout" class="icon-button" aria-label="Sign out" title="Sign out"></button></div>
     </aside>
     <main id="main" tabindex="-1">
-      <header class="topline"><a class="mobile-brand" href="#dashboard">Folio<span>.</span></a><span id="date-label"></span><span id="sync" role="status"></span></header>
+      <header class="topline"><a class="mobile-brand" href="#dashboard">Folio<span>.</span></a><span id="date-label"></span><span id="sync" role="status"></span><button class="secondary language-switch" type="button" data-language>Ελληνικά</button></header>
       <div id="connection" class="notice error" role="status" hidden></div>
       <section id="view" aria-label="Library workspace"></section>
     </main>

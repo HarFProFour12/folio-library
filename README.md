@@ -30,6 +30,8 @@ Open <http://localhost:3000/> and sign in using the generated admin password. Sa
 
 ## Daily use
 
+Use **Ελληνικά** or **English** on the welcome screen, sign-in page or workspace header to switch the interface language. Folio remembers your choice in that browser.
+
 - **Overview** counts active physical copies and shows recent catalogue and loan activity. An overdue loan is open and has a due date earlier than today in the library's configured time zone.
 - **Catalogue** searches title, author and internal copy code. Filter by shelf, availability or archive state. Open a title to view the cover and manage individual copies. Archiving requires all copies to be returned first.
 - **Add book** supports manual entry and browser OCR in English, Greek or both. The librarian reviews the suggested title and completes the required fields. The first save creates one copy. A case-insensitive title and author match prompts the librarian to add a copy to the existing title or save a distinct edition. Uploaded covers are resized locally before saving.

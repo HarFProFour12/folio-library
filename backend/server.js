@@ -2,6 +2,7 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {authenticate, HttpError, login, readBody, route} from './api.js';
 import {digest, token, transaction} from './db.js';
+import {normalizeLanguage, translate} from '../frontend/locale.js';
 import {vendorAssets} from '../scripts/vendor-assets.js';
 
 if (!process.env.DATABASE_URL) throw new Error('Set DATABASE_URL before starting the API.');
@@ -17,25 +18,31 @@ const assets = new Map([
   ['/', ['index.html','text/html']], ['/index.html',['index.html','text/html']],
   ['/styles.css',['styles.css','text/css']], ['/app.js',['app.js','text/javascript']],
   ['/config.js',['config.js','text/javascript']], ['/sw.js',['sw.js','text/javascript']],
-  ['/capture.js',['capture.js','text/javascript']], ['/manifest.webmanifest',['manifest.webmanifest','application/manifest+json']],
+  ['/capture.js',['capture.js','text/javascript']], ['/locale.js',['locale.js','text/javascript']], ['/manifest.webmanifest',['manifest.webmanifest','application/manifest+json']],
   ...[180,192,512].map(size => ['/assets/icon-'+size+'.png',['assets/icon-'+size+'.png','image/png']])
 ]);
 const csp = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 const codePattern = /^[A-Za-z0-9_-]{43}$/;
 const challengePattern = /^[a-f0-9]{64}$/;
 const htmlEscape = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-function signIn(res, challenge, client, status = 200, message = '') {
+function signIn(res, challenge, client, language, status = 200, message = '') {
+  const t = message => htmlEscape(translate(language,message));
+  const alternate = language === 'el' ? 'en' : 'el';
+  const languageLink = '/signin?'+new URLSearchParams({challenge,client,lang:alternate});
+  const back = new URL(client === 'standalone' ? standalone : app);
+  back.searchParams.set('lang',language);
   const destination = client === 'standalone' ? standalone : app;
   res.writeHead(status, {'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':csp+' '+destination.origin});
-  res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#153d32"><title>Staff sign-in · Folio</title><link rel="stylesheet" href="/styles.css"><link rel="icon" href="/assets/icon-192.png"></head>
-    <body class="auth"><main class="auth-card"><img src="/assets/icon-192.png" width="64" height="64" alt=""><h1>Staff sign-in</h1>
-    <p>Sign in with your library staff account.</p>
-    ${message ? '<p role="alert" class="notice error">'+htmlEscape(message)+'</p>' : ''}
-    <form class="stack" method="post" action="/signin"><input type="hidden" name="challenge" value="${challenge}"><input type="hidden" name="client" value="${client}">
-    <label>Username<input required autocomplete="username" name="username" maxlength="40" autocapitalize="none"></label>
-    <label>Password<input required autocomplete="current-password" type="password" name="password" maxlength="128"></label>
-    <button class="primary">Sign in</button></form><p><a href="${htmlEscape(destination.href)}">Back to Folio</a></p></main></body></html>`);
+  res.end(`<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#153d32"><title>${t('Staff sign-in')} · Folio</title><link rel="stylesheet" href="/styles.css"><link rel="icon" href="/assets/icon-192.png"></head>
+    <body class="auth"><main class="auth-card"><img src="/assets/icon-192.png" width="64" height="64" alt=""><h1>${t('Staff sign-in')}</h1>
+    <p>${t('Sign in with your library staff account.')}</p>
+    ${message ? '<p role="alert" class="notice error">'+t(message)+'</p>' : ''}
+    <form class="stack" method="post" action="/signin"><input type="hidden" name="challenge" value="${challenge}"><input type="hidden" name="client" value="${client}"><input type="hidden" name="lang" value="${language}">
+    <label>${t('Username')}<input required autocomplete="username" name="username" maxlength="40" autocapitalize="none"></label>
+    <label>${t('Password')}<input required autocomplete="current-password" type="password" name="password" maxlength="128"></label>
+    <button class="primary">${t('Sign in')}</button></form><div class="actions"><a class="text-button" href="${htmlEscape(back.href)}">${t('Back to Folio')}</a>
+    <a class="secondary" href="${htmlEscape(languageLink)}" lang="${alternate}">${alternate === 'el' ? 'Ελληνικά' : 'English'}</a></div></main></body></html>`);
 }
 
 const server = createServer(async (req,res) => {
@@ -54,14 +61,16 @@ const server = createServer(async (req,res) => {
     if (pathname === '/signin') {
       let challenge = searchParams.get('challenge') ?? '';
       const clientType = value => value === 'standalone' ? 'standalone' : 'web';
-      if (req.method === 'GET' && challengePattern.test(challenge)) return signIn(res,challenge,clientType(searchParams.get('client')));
+      if (req.method === 'GET' && challengePattern.test(challenge)) return signIn(res,challenge,clientType(searchParams.get('client')),normalizeLanguage(searchParams.get('lang')));
       if (req.method === 'POST' && /^application\/x-www-form-urlencoded(?:;|$)/i.test(req.headers['content-type'] ?? '')) {
         // The sign-in form contains no third-party assets and rejects cross-site form submissions.
         if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') throw new HttpError(403,'Open the sign-in page first.');
         const data = new URLSearchParams(await readBody(req,4096));
         challenge = data.get('challenge') ?? '';
         const client = clientType(data.get('client'));
-        const destination = client === 'standalone' ? standalone : app;
+        const destination = new URL(client === 'standalone' ? standalone : app);
+        const language = normalizeLanguage(data.get('lang'));
+        if (data.has('lang')) destination.searchParams.set('lang',language);
         if (challengePattern.test(challenge)) {
           try {
             const forwarded = process.env.RENDER === 'true' ? req.headers['x-forwarded-for']?.split(',').at(-1)?.trim() : '';
@@ -70,7 +79,7 @@ const server = createServer(async (req,res) => {
             return res.end();
           } catch (error) {
             if (!(error instanceof HttpError)) console.error('Sign-in database error',error.code);
-            return signIn(res,challenge,client,error.status || 503,error.status ? error.message : 'Sign-in is temporarily unavailable. Please try again.');
+            return signIn(res,challenge,client,language,error.status || 503,error.status ? error.message : 'Sign-in is temporarily unavailable. Please try again.');
           }
         }
       }

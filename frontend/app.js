@@ -1,5 +1,38 @@
 import {API_ORIGIN, SIGNIN_CLIENT} from './config.js';
 import {barcode, coverImage, recognize} from './capture.js';
+import {locale, normalizeLanguage, translate} from './locale.js';
+
+const requestedLanguage = new URLSearchParams(location.search).get('lang');
+let savedLanguage;
+try { savedLanguage = localStorage.getItem('folio-language'); } catch {}
+const language = normalizeLanguage(requestedLanguage ?? savedLanguage);
+const t = (message, values) => translate(language,message,values);
+function localizeShell() {
+  document.documentElement.lang = language;
+  document.title = t(document.title);
+  for (const node of document.querySelectorAll('[data-l10n]')) node.textContent = t(node.textContent);
+  for (const node of document.querySelectorAll('[aria-label]')) node.setAttribute('aria-label',t(node.getAttribute('aria-label')));
+  for (const node of document.querySelectorAll('[title]')) node.title = t(node.title);
+  for (const control of document.querySelectorAll('[data-language]')) {
+    const other = language === 'el' ? 'en' : 'el';
+    control.textContent = other === 'el' ? 'Ελληνικά' : 'English';
+    control.lang = other;
+    control.onclick = () => {
+      const url = new URL(location.href);
+      url.searchParams.set('lang',other);
+      location.assign(url);
+    };
+  }
+  if (requestedLanguage) {
+    try {
+      localStorage.setItem('folio-language',language);
+      const url = new URL(location.href);
+      url.searchParams.delete('lang');
+      history.replaceState(null,'',url);
+    } catch {}
+  }
+}
+localizeShell();
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const html = value => String(value ?? '').replace(/[&<>"']/g, character => ({
@@ -25,8 +58,8 @@ const link = (label,href,kind='secondary',symbol='') => '<a class="'+kind+'" hre
 const badge = (label,kind='') => '<span class="badge '+kind+'">'+html(label)+'</span>';
 const empty = text => '<p class="empty">'+html(text)+'</p>';
 const heading = (title,subtitle,actions='') => '<div class="page-head"><div><h1>'+title+'</h1><p>'+subtitle+'</p></div><div class="actions">'+actions+'</div></div>';
-const niceDate = value => new Intl.DateTimeFormat(undefined,{dateStyle:'medium'}).format(new Date(value.length === 10 ? value+'T12:00:00' : value));
-const number = value => new Intl.NumberFormat().format(value);
+const niceDate = value => new Intl.DateTimeFormat(locale(language),{dateStyle:'medium'}).format(new Date(value.length === 10 ? value+'T12:00:00' : value));
+const number = value => new Intl.NumberFormat(locale(language)).format(value);
 const view = $('#view');
 const dialog = $('#dialog');
 const apiOrigin = API_ORIGIN || (['localhost','127.0.0.1'].includes(location.hostname) ? location.origin : '');
@@ -48,9 +81,9 @@ let circulationSnapshot;
 let syncRunning = false;
 
 async function api(path, {method='GET',data,signal}={}) {
-  if (!apiOrigin) throw new Error('The library API has not been configured.');
+  if (!apiOrigin) throw new Error(t('The library API has not been configured.'));
   if (!navigator.onLine) {
-    const message = 'Offline. Reconnect to reach the shared library.';
+    const message = t('Offline. Reconnect to reach the shared library.');
     connection(message);
     throw new Error(message);
   }
@@ -64,15 +97,15 @@ async function api(path, {method='GET',data,signal}={}) {
     });
   } catch (error) {
     if (signal?.aborted) throw error;
-    const message = method === 'GET' ? 'The library server is unreachable. Try again when connected.' :
-      'The server did not confirm the change. Refresh and verify the record before retrying.';
+    const message = method === 'GET' ? t('The library server is unreachable. Try again when connected.') :
+      t('The server did not confirm the change. Refresh and verify the record before retrying.');
     connection(message);
     throw new Error(message);
   }
   if (!response.ok) {
-    if (response.status === 401 && staff) signOutLocal('Your session expired. Sign in again.');
+    if (response.status === 401 && staff) signOutLocal(t('Your session expired. Sign in again.'));
     const body = await response.json().catch(() => ({}));
-    const error = new Error(body.error || 'The library server is unavailable. Try again.');
+    const error = new Error(t(body.error || t('The library server is unavailable. Try again.')));
     error.status = response.status;
     if (response.status >= 500) connection(error.message);
     throw error;
@@ -83,7 +116,7 @@ async function api(path, {method='GET',data,signal}={}) {
 
 function connection(message='') {
   const status = $('#sync');
-  status.textContent = !navigator.onLine ? 'Offline' : message ? 'Connection issue' : 'Connected';
+  status.textContent = !navigator.onLine ? t('Offline') : message ? t('Connection issue') : t('Connected');
   status.classList.toggle('live',!message && navigator.onLine);
   const bar = $('#connection');
   bar.hidden = !message;
@@ -95,7 +128,7 @@ function showToast(message) {
   toastTimer = setTimeout(() => { $('#toast').textContent = ''; },5500);
 }
 function showDialog(title,content) {
-  $('#dialog-body').innerHTML = '<div class="dialog-head"><h2 id="dialog-title">'+html(title)+'</h2><button type="button" data-action="close" class="icon-button" aria-label="Close">'+icon('close')+'</button></div>'+content;
+  $('#dialog-body').innerHTML = '<div class="dialog-head"><h2 id="dialog-title">'+html(title)+'</h2><button type="button" data-action="close" class="icon-button" aria-label="'+t('Close')+'">'+icon('close')+'</button></div>'+content;
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
 }
@@ -104,11 +137,11 @@ function report(error,form) {
     const output = $('.form-status',form);
     if (output) {
       output.hidden = false;
-      output.textContent = error.message;
+      output.textContent = t(error.message);
       return;
     }
   }
-  showToast(error.message);
+  showToast(t(error.message));
 }
 const formStatus = '<p class="notice error form-status" role="alert" hidden></p>';
 async function submit(event,handler) {
@@ -138,7 +171,7 @@ const bindForm = (selector,handler) => {
 async function startSignIn() {
   const status = $('#auth-status');
   if (!apiOrigin) {
-    status.textContent = 'The library API has not been configured.';
+    status.textContent = t('The library API has not been configured.');
     return;
   }
   try {
@@ -147,14 +180,14 @@ async function startSignIn() {
     const hash = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier));
     const challenge = Array.from(new Uint8Array(hash),value => value.toString(16).padStart(2,'0')).join('');
     setSession('verifier',verifier);
-    status.textContent = 'Opening secure sign-in. The free server may take about a minute to wake.';
-    location.assign(apiOrigin+'/signin?challenge='+challenge+'&client='+SIGNIN_CLIENT);
+    status.textContent = t('Opening secure sign-in. The free server may take about a minute to wake.');
+    location.assign(apiOrigin+'/signin?challenge='+challenge+'&client='+SIGNIN_CLIENT+'&lang='+language);
   } catch {
-    status.textContent = 'Sign-in needs HTTPS and browser session storage.';
+    status.textContent = t('Sign-in needs HTTPS and browser session storage.');
   }
 }
 
-function signOutLocal(message='Signed out.') {
+function signOutLocal(message=t('Signed out.')) {
   session = null;
   staff = null;
   page = '';
@@ -169,8 +202,8 @@ function signOutLocal(message='Signed out.') {
   $('#toast').textContent = '';
 }
 const pages = [
-  ['dashboard','Overview','dashboard'],['catalogue','Catalogue','book'],['borrow','Borrow','borrow'],
-  ['return','Return','return'],['history','History','history'],['staff','Staff','staff']
+  ['dashboard',t('Overview'),'dashboard'],['catalogue',t('Catalogue'),'book'],['borrow',t('Borrow'),'borrow'],
+  ['return',t('Return'),'return'],['history',t('History'),'history'],['staff',t('Staff'),'staff']
 ];
 function startWorkspace(profile) {
   staff = profile;
@@ -178,8 +211,8 @@ function startWorkspace(profile) {
   $('#shell').hidden = false;
   $('#username').textContent = staff.username;
   $('#staff-initial').textContent = staff.username[0].toUpperCase();
-  $('#role').textContent = staff.role === 'admin' ? 'Administrator' : 'Librarian';
-  $('#date-label').textContent = new Intl.DateTimeFormat(undefined,{weekday:'long',month:'long',day:'numeric',year:'numeric'}).format(new Date());
+  $('#role').textContent = staff.role === 'admin' ? t('Administrator') : t('Librarian');
+  $('#date-label').textContent = new Intl.DateTimeFormat(locale(language),{weekday:'long',month:'long',day:'numeric',year:'numeric'}).format(new Date());
   $('#nav').innerHTML = pages.filter(([key]) => key !== 'staff' || staff.role === 'admin')
     .map(([key,label,glyph]) => '<a href="#'+key+'" data-page="'+key+'">'+icon(glyph)+html(label)+'</a>').join('');
   navigate();
@@ -191,79 +224,80 @@ async function init() {
       history.replaceState(null,'',location.pathname+location.search);
       const verifier = getSession('verifier');
       setSession('verifier',null);
-      if (!verifier) throw new Error('Open staff sign-in from this same browser tab.');
-      $('#auth-status').textContent = 'Completing sign-in…';
+      if (!verifier) throw new Error(t('Open staff sign-in from this same browser tab.'));
+      $('#auth-status').textContent = t('Completing sign-in…');
       ({token:session} = await api('/session',{method:'POST',data:{code:grant,verifier}}));
       setSession('session',session);
     }
     if (session) {
-      $('#auth-status').textContent = 'Connecting to the shared library…';
+      $('#auth-status').textContent = t('Connecting to the shared library…');
       startWorkspace(await api('/me'));
     }
   } catch (error) {
     if (error.status === 401 || !session) signOutLocal(error.message);
-    else $('#auth-status').textContent = error.message + ' Reload to reconnect.';
+    else $('#auth-status').textContent = error.message+' '+t('Reload to reconnect.');
   }
 }
 
 const metric = (name,value,glyph) => '<div class="metric"><span class="tile-icon">'+icon(glyph)+'</span><strong>'+number(value)+'</strong><small>'+name+'</small></div>';
-const loanBadge = loan => loan.return_date ? badge('Returned','neutral') : loan.overdue ? badge('Overdue','warn') : badge('On loan');
-const bookRow = book => '<div class="row"><span class="record-icon">'+icon('book')+'</span><div><button class="text-button" data-action="book:'+book.id+'">'+html(book.title)+'</button><small>'+html(book.author)+' · '+html(book.created_by)+'</small></div>'+badge(book.copies+' '+(book.copies===1?'copy':'copies'),'neutral')+'</div>';
+const loanBadge = loan => loan.return_date ? badge(t('Returned'),'neutral') : loan.overdue ? badge(t('Overdue'),'warn') : badge(t('On loan'));
+const bookRow = book => '<div class="row"><span class="record-icon">'+icon('book')+'</span><div><button class="text-button" data-action="book:'+book.id+'">'+html(book.title)+'</button><small>'+html(book.author)+' · '+html(book.created_by)+'</small></div>'+badge(book.copies+' '+t(book.copies===1?'copy':'copies'),'neutral')+'</div>';
 function dashboard(data) {
   const {stats,books,loans} = data;
-  return '<div class="hero"><div><span class="overline">LIBRARY OVERVIEW</span><h1>Library desk</h1><p>Keep track of your collection and today’s circulation.</p></div><div class="actions">'+
-    button('Add book','add','primary','plus')+link('Check out','#borrow','secondary','borrow')+'</div></div>'+
-    '<div class="metrics">'+metric('Physical copies',stats.total,'book')+metric('Available',stats.available,'check')+
-    metric('Borrowed',stats.borrowed,'borrow')+metric('Overdue',stats.overdue,'clock')+'</div>'+
-    '<div class="columns"><section class="panel"><div class="panel-head"><h2>Recently catalogued</h2>'+link('Catalogue','#catalogue','text-button')+'</div><div class="rows">'+
-    (books.map(bookRow).join('') || empty('Books you catalogue will appear here.'))+'</div></section>'+
-    '<section class="panel"><div class="panel-head"><h2>Recent activity</h2>'+link('Loan history','#history','text-button')+'</div><div class="rows">'+
-    (loans.map(loan => '<div class="row"><span class="record-icon">'+icon(loan.return_date?'return':'borrow')+'</span><div><strong>'+html(loan.title)+'</strong><small>'+html(loan.internal_code)+' · '+html(loan.borrower_name)+' · '+niceDate(loan.return_date || loan.checkout_date)+'</small></div>'+loanBadge(loan)+'</div>').join('') || empty('Checkouts and returns will appear here.'))+'</div></section></div>';
+  return '<div class="hero"><div><span class="overline">'+t('LIBRARY OVERVIEW')+'</span><h1>'+t('Library desk')+'</h1><p>'+t('Keep track of your collection and today’s circulation.')+'</p></div><div class="actions">'+
+    button(t('Add book'),'add','primary','plus')+link(t('Check out'),'#borrow','secondary','borrow')+'</div></div>'+
+    '<div class="metrics">'+metric(t('Physical copies'),stats.total,'book')+metric(t('Available'),stats.available,'check')+
+    metric(t('Borrowed'),stats.borrowed,'borrow')+metric(t('Overdue'),stats.overdue,'clock')+'</div>'+
+    '<div class="columns"><section class="panel"><div class="panel-head"><h2>'+t('Recently catalogued')+'</h2>'+link(t('Catalogue'),'#catalogue','text-button')+'</div><div class="rows">'+
+    (books.map(bookRow).join('') || empty(t('Books you catalogue will appear here.')))+'</div></section>'+
+    '<section class="panel"><div class="panel-head"><h2>'+t('Recent activity')+'</h2>'+link(t('Loan history'),'#history','text-button')+'</div><div class="rows">'+
+    (loans.map(loan => '<div class="row"><span class="record-icon">'+icon(loan.return_date?'return':'borrow')+'</span><div><strong>'+html(loan.title)+'</strong><small>'+html(loan.internal_code)+' · '+html(loan.borrower_name)+' · '+niceDate(loan.return_date || loan.checkout_date)+'</small></div>'+loanBadge(loan)+'</div>').join('') || empty(t('Checkouts and returns will appear here.')))+'</div></section></div>';
 }
 
 function catalogue() {
-  return heading('Catalogue','Search titles and manage their physical copies.',button('Inventory CSV','export:inventory','secondary','download')+button('Add book','add','primary','plus'))+
-    '<form id="catalogue-filter" class="panel filters"><label>Search<input name="q" type="search" maxlength="240" placeholder="Title, author or B0001"></label>'+
-    '<label>Shelf<select name="shelf"><option value="">All shelves</option></select></label><label>Availability<select name="status"><option value="">Any status</option><option value="available">Available</option><option value="borrowed">Borrowed</option></select></label>'+
-    '<label>Collection<select name="archived"><option value="0">Active titles</option><option value="1">Archived titles</option></select></label><button class="secondary">Search</button></form><p id="catalogue-count" class="muted" aria-live="polite"></p><div id="catalogue-list" class="catalogue"></div>';
+  return heading(t('Catalogue'),t('Search titles and manage their physical copies.'),button(t('Inventory CSV'),'export:inventory','secondary','download')+button(t('Add book'),'add','primary','plus'))+
+    '<form id="catalogue-filter" class="panel filters"><label>'+t('Search')+'<input name="q" type="search" maxlength="240" placeholder="'+t('Title, author or B0001')+'"></label>'+
+    '<label>'+t('Shelf')+'<select name="shelf"><option value="">'+t('All shelves')+'</option></select></label><label>'+t('Availability')+'<select name="status"><option value="">'+t('Any status')+'</option><option value="available">'+t('Available')+'</option><option value="borrowed">'+t('Borrowed')+'</option></select></label>'+
+    '<label>'+t('Collection')+'<select name="archived"><option value="0">'+t('Active titles')+'</option><option value="1">'+t('Archived titles')+'</option></select></label><button class="secondary">'+t('Search')+'</button></form><p id="catalogue-count" class="muted" aria-live="polite"></p><div id="catalogue-list" class="catalogue"></div>';
 }
 function catalogueResults(data) {
   const select = $('#catalogue-filter select[name=shelf]');
   const value = select.value;
-  const options = '<option value="">All shelves</option>'+data.shelves.map(shelf => '<option value="'+html(shelf)+'">'+html(shelf)+'</option>').join('');
+  const options = '<option value="">'+t('All shelves')+'</option>'+data.shelves.map(shelf => '<option value="'+html(shelf)+'">'+html(shelf)+'</option>').join('');
   if (select.dataset.options !== options) {
     select.innerHTML = options;
     select.dataset.options = options;
     if (data.shelves.includes(value)) select.value = value;
   }
-  $('#catalogue-count').textContent = data.books.length ? number(data.books.length)+' '+(data.books.length===1?'title':'titles') : '';
-  $('#catalogue-list').innerHTML = data.books.map(book => '<button class="record" data-action="book:'+book.id+'"><span class="row"><span class="record-icon">'+icon('book')+'</span><div><strong>'+html(book.title)+'</strong><small>'+html(book.author)+'</small></div>'+badge(book.available+' / '+book.copies+' available',book.available?'':'neutral')+'</span></button>').join('') || empty('No titles match your filters.');
+  $('#catalogue-count').textContent = data.books.length ? number(data.books.length)+' '+t(data.books.length===1?'title':'titles') : '';
+  $('#catalogue-list').innerHTML = data.books.map(book => '<button class="record" data-action="book:'+book.id+'"><span class="row"><span class="record-icon">'+icon('book')+'</span><div><strong>'+html(book.title)+'</strong><small>'+html(book.author)+'</small></div>'+badge(t('{count} available',{count:book.available+' / '+book.copies}),book.available?'':'neutral')+'</span></button>').join('') || empty(t('No titles match your filters.'));
 }
 
 function historyView() {
-  return heading('Loan history','Review checkout dates, returns and overdue loans.',button('Loans CSV','export:loans','secondary','download'))+
-    '<form id="history-filter" class="panel filters"><label>Borrower<input name="q" type="search" maxlength="160" placeholder="Search borrower"></label><label>Checked out from<input name="from" type="date"></label><label>Checked out through<input name="to" type="date"></label><label class="check"><input name="overdue" type="checkbox" value="1"> Overdue only</label><button class="secondary">Apply filters</button></form><div class="panel" id="history-list"></div>';
+  return heading(t('Loan history'),t('Review checkout dates, returns and overdue loans.'),button(t('Loans CSV'),'export:loans','secondary','download'))+
+    '<form id="history-filter" class="panel filters"><label>'+t('Borrower')+'<input name="q" type="search" maxlength="160" placeholder="'+t('Search borrower')+'"></label><label>'+t('Checked out from')+'<input name="from" type="date"></label><label>'+t('Checked out through')+'<input name="to" type="date"></label><label class="check"><input name="overdue" type="checkbox" value="1"> '+t('Overdue only')+'</label><button class="secondary">'+t('Apply filters')+'</button></form><div class="panel" id="history-list"></div>';
 }
 function historyResults(data) {
-  const rows = data.loans.map(loan => '<article class="row"><div><h3>'+html(loan.title)+' · '+html(loan.internal_code)+'</h3><small>'+html(loan.borrower_name)+'</small><small>Checked out '+niceDate(loan.checkout_date)+' by '+html(loan.checked_out_by)+' · Due '+niceDate(loan.due_date)+(loan.return_date?' · Returned '+niceDate(loan.return_date)+' to '+html(loan.returned_to):'')+'</small></div>'+loanBadge(loan)+'</article>').join('');
-  $('#history-list').innerHTML = (rows || empty('No loans match these filters.'))+
-    (historyPage > 1 || data.more ? '<div class="actions">'+(historyPage>1?button('Previous','history:prev'):'')+'<span class="muted">Page '+historyPage+'</span>'+(data.more?button('Next','history:next'):'')+'</div>' : '');
+  const rows = data.loans.map(loan => '<article class="row"><div><h3>'+html(loan.title)+' · '+html(loan.internal_code)+'</h3><small>'+html(loan.borrower_name)+'</small><small>'+t('Checked out {date} by {staff}',{date:niceDate(loan.checkout_date),staff:html(loan.checked_out_by)})+' · '+t('Due {date}',{date:niceDate(loan.due_date)})+
+    (loan.return_date?' · '+t('Returned {date} to {staff}',{date:niceDate(loan.return_date),staff:html(loan.returned_to)}):'')+'</small></div>'+loanBadge(loan)+'</article>').join('');
+  $('#history-list').innerHTML = (rows || empty(t('No loans match these filters.')))+
+    (historyPage > 1 || data.more ? '<div class="actions">'+(historyPage>1?button(t('Previous'),'history:prev'):'')+'<span class="muted">'+t('Page {page}',{page:number(historyPage)})+'</span>'+(data.more?button(t('Next'),'history:next'):'')+'</div>' : '');
 }
 function staffView(data) {
-  return heading('Staff','Manage individual library staff accounts.',apiHosted ? button('Add account','staff-add','primary','plus') : link('Manage accounts on sign-in host',html(apiOrigin+'/'),'primary'))+
+  return heading(t('Staff'),t('Manage individual library staff accounts.'),apiHosted ? button(t('Add account'),'staff-add','primary','plus') : link(t('Manage accounts on sign-in host'),html(apiOrigin+'/?lang='+language),'primary'))+
     '<div class="panel rows">'+data.map(person => '<div class="row"><div><h3>'+html(person.username)+'</h3><small>'+
-      (person.role==='admin'?'Administrator':'Librarian')+' · '+(person.active?'Active':'Disabled')+(person.id===staff.id?' · Your account':'')+
-      '</small></div>'+(person.id===staff.id || !apiHosted?'':button('Manage','staff-manage:'+person.id))+'</div>').join('')+'</div>';
+      (person.role==='admin'?t('Administrator'):t('Librarian'))+' · '+(person.active?t('Active'):t('Disabled'))+(person.id===staff.id?' · '+t('Your account'):'')+
+      '</small></div>'+(person.id===staff.id || !apiHosted?'':button(t('Manage'),'staff-manage:'+person.id))+'</div>').join('')+'</div>';
 }
 function captureLabel(label,id) {
-  return '<label>'+label+'<input id="'+id+'" type="file" accept="image/*" capture="environment"></label>';
+  return '<label>'+t(label)+'<input id="'+id+'" type="file" accept="image/*" capture="environment"></label>';
 }
 function circulation(isReturn) {
-  const label = isReturn ? 'Return' : 'Checkout';
-  return heading(label,isReturn?'Find the current loan and record the return.':'Find an available copy and record its next loan.')+
-    '<div class="panel"><form id="copy-search" class="filters"><label>'+(isReturn?'Copy code':'Title, author or copy code')+
-    '<input name="q" required placeholder="'+(isReturn?'B0001':'Search the collection')+'" maxlength="'+(isReturn?'24':'240')+'" autocapitalize="'+(isReturn?'characters':'none')+'"></label>'+
-    captureLabel('Photograph a barcode','barcode')+'<button class="primary">Find '+(isReturn?'loan':'copy')+'</button>'+formStatus+'</form><div id="circulation-results"></div></div>';
+  const label = isReturn ? t('Return') : t('Checkout');
+  return heading(label,isReturn?t('Find the current loan and record the return.'):t('Find an available copy and record its next loan.'))+
+    '<div class="panel"><form id="copy-search" class="filters"><label>'+(isReturn?t('Copy code'):t('Title, author or copy code'))+
+    '<input name="q" required placeholder="'+(isReturn?'B0001':t('Search the collection'))+'" maxlength="'+(isReturn?'24':'240')+'" autocapitalize="'+(isReturn?'characters':'none')+'"></label>'+
+    captureLabel(t('Photograph a barcode'),'barcode')+'<button class="primary">'+t(isReturn?'Find loan':'Find copy')+'</button>'+formStatus+'</form><div id="circulation-results"></div></div>';
 }
 
 async function navigate() {
@@ -271,6 +305,7 @@ async function navigate() {
   let target = location.hash.slice(1) || 'dashboard';
   if (target === 'main') return;
   if (!pages.some(([key]) => key === target) || target === 'staff' && staff.role !== 'admin') target = 'dashboard';
+  if (target === page && !requestedCopy) return;
   page = target;
   generation++;
   renderSignature = '';
@@ -303,7 +338,7 @@ async function navigate() {
       form.requestSubmit();
     }
   } else {
-    view.innerHTML = '<p class="muted">Loading shared library…</p>';
+    view.innerHTML = '<p class="muted">'+t('Loading shared library…')+'</p>';
   }
   await refresh(true);
 }
@@ -340,29 +375,30 @@ async function refresh(reportErrors=false) {
   } catch (error) {
     if (apply() && reportErrors) {
       renderSignature = '';
-      showToast(error.message);
-      if (activePage === 'dashboard' || activePage === 'staff') view.innerHTML = empty(error.message)+button('Retry','refresh');
+      showToast(t(error.message));
+      if (activePage === 'dashboard' || activePage === 'staff') view.innerHTML = empty(error.message)+button(t('Retry'),'refresh');
     }
   }
 }
 
 const conditions = ['Excellent','Good','Fair','Poor'];
-const copyInputs = (copy={}) => '<div class="split"><label>Shelf location<input name="shelf_location" required maxlength="80" placeholder="e.g. A-03" value="'+html(copy.shelf_location)+'"></label>'+
-  '<label>Condition<select name="condition">'+conditions.map(condition => '<option'+(condition===(copy.condition||'Good')?' selected':'')+'>'+condition+'</option>').join('')+'</select></label></div>';
-const fieldInput = (label,key,value,max,required=false) => '<label>'+label+'<input name="'+key+'" maxlength="'+max+'" value="'+html(value)+'" '+(required?'required':'')+'></label>';
+const copyInputs = (copy={}) => '<div class="split"><label>'+t('Shelf location')+'<input name="shelf_location" required maxlength="80" placeholder="'+t('e.g. A-03')+'" value="'+html(copy.shelf_location)+'"></label>'+
+  '<label>'+t('Condition')+'<select name="condition">'+conditions.map(condition => '<option'+(condition===(copy.condition||'Good')?' selected':'')+' value="'+condition+'">'+t(condition)+'</option>').join('')+'</select></label></div>';
+const fieldInput = (label,key,value,max,required=false) => '<label>'+t(label)+'<input name="'+key+'" maxlength="'+max+'" value="'+html(value)+'" '+(required?'required':'')+'></label>';
 function bookEditor(book) {
   const edit = Boolean(book);
   let cover = undefined;
-  showDialog(edit?'Edit title':'Add a book','<form id="book-form" class="stack">'+
-    '<div class="panel stack"><div class="split">'+captureLabel('Photograph cover','cover-camera')+'<label>Choose cover image<input id="cover-file" type="file" accept="image/*"></label></div>'+
-    '<div class="split"><label>OCR language<select id="ocr-language"><option value="eng">English</option><option value="ell">Greek</option><option value="eng+ell">English and Greek</option></select></label>'+
-    button('Read cover text','ocr')+'</div><p id="ocr-progress" class="muted" role="status"></p><label id="ocr-label" hidden>Detected text<textarea id="ocr-text" readonly></textarea></label>'+
-    '<img id="cover-preview" class="detail-cover" alt="Cover preview" hidden>'+
-    button('Remove cover','remove-cover','text-button')+'</div>'+
+  showDialog(edit?t('Edit title'):t('Add a book'),'<form id="book-form" class="stack">'+
+    '<div class="panel stack"><div class="split">'+captureLabel(t('Photograph cover'),'cover-camera')+'<label>'+t('Choose cover image')+'<input id="cover-file" type="file" accept="image/*"></label></div>'+
+    '<div class="split"><label>'+t('OCR language')+'<select id="ocr-language"><option value="eng">'+t('English')+'</option><option value="ell">'+t('Greek')+'</option><option value="eng+ell">'+t('English and Greek')+'</option></select></label>'+
+    button(t('Read cover text'),'ocr')+'</div><p id="ocr-progress" class="muted" role="status"></p><label id="ocr-label" hidden>'+t('Detected text')+'<textarea id="ocr-text" readonly></textarea></label>'+
+    '<img id="cover-preview" class="detail-cover" alt="'+t('Cover preview')+'" hidden>'+
+    button(t('Remove cover'),'remove-cover','text-button')+'</div>'+
     fieldInput('Title','title',book?.title,240,true)+fieldInput('Author','author',book?.author,240,true)+fieldInput('Publisher','publisher',book?.publisher,240)+
-    '<label>Description<textarea name="description" maxlength="4000">'+html(book?.description)+'</textarea></label>'+
-    (edit?'':copyInputs())+formStatus+'<div id="duplicates" class="stack" hidden></div><div class="actions"><button class="primary">'+(edit?'Save changes':'Save book and copy')+'</button></div></form>');
+    '<label>'+t('Description')+'<textarea name="description" maxlength="4000">'+html(book?.description)+'</textarea></label>'+
+    (edit?'':copyInputs())+formStatus+'<div id="duplicates" class="stack" hidden></div><div class="actions"><button class="primary">'+(edit?t('Save changes'):t('Save book and copy'))+'</button></div></form>');
   const form = $('#book-form');
+  if (language === 'el') $('#ocr-language',form).value = 'ell';
   const image = $('#cover-preview',form);
   const status = $('#ocr-progress',form);
   const readButton = $('[data-action=ocr]',form);
@@ -382,7 +418,7 @@ function bookEditor(book) {
     const context = ++photoGeneration;
     file = selected;
     readButton.disabled = false;
-    status.textContent = 'Preparing cover preview…';
+    status.textContent = t('Preparing cover preview…');
     const save = $('button[type=submit],button:not([type])',form);
     save.disabled = true;
     try {
@@ -390,9 +426,9 @@ function bookEditor(book) {
       if (context !== photoGeneration) return;
       cover = image;
       updateCover(cover);
-      status.textContent = 'Cover ready. Read the text or enter the details manually.';
+      status.textContent = t('Cover ready. Read the text or enter the details manually.');
     } catch (error) {
-      if (context === photoGeneration) status.textContent = error.message;
+      if (context === photoGeneration) status.textContent = t(error.message);
     } finally {
       if (context === photoGeneration) save.disabled = false;
     }
@@ -406,16 +442,16 @@ function bookEditor(book) {
     $('button:not([type])',form).disabled = false;
     $('#ocr-label',form).hidden = true;
     updateCover(null);
-    status.textContent = 'Cover removed.';
+    status.textContent = t('Cover removed.');
   };
   readButton.onclick = async () => {
     if (!file || busy) return;
     const context = photoGeneration;
     readButton.disabled = true;
-    status.textContent = 'Loading OCR…';
+    status.textContent = t('Loading OCR…');
     try {
-      const text = await recognize(file,$('#ocr-language',form).value,message => {
-        if (photoGeneration === context) status.textContent = message;
+      const text = await recognize(file,$('#ocr-language',form).value,(message,values) => {
+        if (photoGeneration === context) status.textContent = t(message,values);
       });
       if (photoGeneration !== context || !form.isConnected) return;
       if (text) {
@@ -424,9 +460,9 @@ function bookEditor(book) {
         const candidate = text.split('\n').map(line => line.trim()).filter(line => line.length >= 3).sort((a,b) => b.length-a.length)[0];
         if (!form.elements.title.value && candidate) form.elements.title.value = candidate.slice(0,240);
       }
-      status.textContent = text ? 'Review the suggestion and complete the details before saving.' : 'No clear text was detected. Enter the details manually.';
+      status.textContent = text ? t('Review the suggestion and complete the details before saving.') : t('No clear text was detected. Enter the details manually.');
     } catch (error) {
-      if (photoGeneration === context) status.textContent = error.message || 'OCR failed. Enter the details manually.';
+      if (photoGeneration === context) status.textContent = t(error.message || 'OCR failed. Enter the details manually.');
     } finally {
       if (photoGeneration === context) readButton.disabled = false;
     }
@@ -439,16 +475,16 @@ function bookEditor(book) {
     if (result.duplicates) {
       const box = $('#duplicates',form);
       box.hidden = false;
-      box.innerHTML = '<p class="notice">Similar titles already exist. Choose where to add this physical copy.</p>'+
-        result.duplicates.map(match => '<div class="row"><div><strong>'+html(match.title)+'</strong><small>'+html(match.author)+(match.archived_at?' · Archived':'')+'</small></div>'+
-          (match.archived_at?'':button('Use this title','use:'+match.id))+'</div>').join('')+
-        button('Save as separate title','distinct');
+      box.innerHTML = '<p class="notice">'+t('Similar titles already exist. Choose where to add this physical copy.')+'</p>'+
+        result.duplicates.map(match => '<div class="row"><div><strong>'+html(match.title)+'</strong><small>'+html(match.author)+(match.archived_at?' · '+t('Archived'):'')+'</small></div>'+
+          (match.archived_at?'':button(t('Use this title'),'use:'+match.id))+'</div>').join('')+
+        button(t('Save as separate title'),'distinct');
       const snapshot = JSON.stringify(fields);
       for (const choice of box.querySelectorAll('button')) choice.onclick = async () => {
         if (busy) return;
         if (JSON.stringify(Object.fromEntries(new FormData(form))) !== snapshot) {
           box.hidden = true;
-          return report(new Error('Details changed. Save again to check for duplicates.'),form);
+          return report(new Error(t('Details changed. Save again to check for duplicates.')),form);
         }
         busy++;
         choice.disabled = true;
@@ -459,7 +495,7 @@ function bookEditor(book) {
       };
       return;
     }
-    changed(edit?'Title updated.':'Copy '+result.internal_code+' catalogued.');
+    changed(edit?t('Title updated.'):t('Copy {code} catalogued.',{code:result.internal_code}));
   }
   bindForm('#book-form',save);
 }
@@ -468,27 +504,27 @@ async function bookDetails(bookId) {
   const context = generation;
   const book = await api('/books/'+bookId);
   if (context !== generation) return;
-  const records = book.copies.map(copy => '<div class="record"><div class="row"><div><h3>'+html(copy.internal_code)+'</h3><small>Shelf '+html(copy.shelf_location)+' · '+html(copy.condition)+'</small></div>'+
-    badge(copy.status==='available'?'Available':'Borrowed',copy.status==='borrowed'?'warn':'')+'</div>'+
-    (book.archived_at?'':'<div class="actions">'+button('Edit copy','copy-edit:'+copy.internal_code)+
-      button(copy.status==='available'?'Check out':'Return','circulate:'+copy.internal_code+':'+copy.status)+'</div>')+'</div>').join('');
+  const records = book.copies.map(copy => '<div class="record"><div class="row"><div><h3>'+html(copy.internal_code)+'</h3><small>'+t('Shelf')+' '+html(copy.shelf_location)+' · '+html(t(copy.condition))+'</small></div>'+
+    badge(copy.status==='available'?t('Available'):t('Borrowed'),copy.status==='borrowed'?'warn':'')+'</div>'+
+    (book.archived_at?'':'<div class="actions">'+button(t('Edit copy'),'copy-edit:'+copy.internal_code)+
+      button(copy.status==='available'?t('Check out'):t('Return'),'circulate:'+copy.internal_code+':'+copy.status)+'</div>')+'</div>').join('');
   showDialog(book.title,'<div class="stack"><p>'+html(book.author)+(book.publisher?' · '+html(book.publisher):'')+'</p>'+
-    (book.cover_image?'<img class="detail-cover" src="'+html(book.cover_image)+'" alt="Cover of '+html(book.title)+'">':'')+
+    (book.cover_image?'<img class="detail-cover" src="'+html(book.cover_image)+'" alt="'+html(t('Cover of {title}',{title:book.title}))+'">':'')+
     (book.description?'<p>'+html(book.description)+'</p>':'')+
-    '<p class="muted">Catalogued by '+html(book.catalogued_by)+' on '+niceDate(book.created_at)+'</p>'+
-    '<div class="actions">'+(book.archived_at?button('Restore title','restore:'+book.id):button('Add physical copy','copy-add:'+book.id,'primary','plus')+
-      button('Edit title','book-edit:'+book.id)+button('Archive title','archive:'+book.id,'danger'))+'</div>'+
-    '<h3>Physical copies</h3>'+records+'</div>');
+    '<p class="muted">'+t('Catalogued by {staff} on {date}',{staff:html(book.catalogued_by),date:niceDate(book.created_at)})+'</p>'+
+    '<div class="actions">'+(book.archived_at?button(t('Restore title'),'restore:'+book.id):button(t('Add physical copy'),'copy-add:'+book.id,'primary','plus')+
+      button(t('Edit title'),'book-edit:'+book.id)+button(t('Archive title'),'archive:'+book.id,'danger'))+'</div>'+
+    '<h3>'+t('Physical copies')+'</h3>'+records+'</div>');
   const edit = $('[data-action^="book-edit"]',dialog);
   if (edit) edit.onclick = () => bookEditor(book);
 }
 function copyEditor(bookId,copy) {
-  showDialog(copy?'Edit copy '+copy.internal_code:'Add a physical copy',
-    '<form id="copy-form" class="stack">'+copyInputs(copy)+formStatus+'<button class="primary">Save copy</button></form>');
+  showDialog(copy?t('Edit copy {code}',{code:copy.internal_code}):t('Add a physical copy'),
+    '<form id="copy-form" class="stack">'+copyInputs(copy)+formStatus+'<button class="primary">'+t('Save copy')+'</button></form>');
   bindForm('#copy-form',async data => {
     const result = copy ? await api('/copies/'+copy.internal_code,{method:'PUT',data}) :
       await api('/books',{method:'POST',data:{...data,existing_id:bookId}});
-    changed(copy?'Copy updated.':'Copy '+result.internal_code+' catalogued.');
+    changed(copy?t('Copy updated.'):t('Copy {code} catalogued.',{code:result.internal_code}));
   });
 }
 
@@ -501,7 +537,7 @@ async function scanBarcode(event) {
   const run = generation;
   input.disabled = true;
   status.hidden = false;
-  status.textContent = 'Reading barcode…';
+  status.textContent = t('Reading barcode…');
   try {
     const code = await barcode(file);
     if (run !== generation) return;
@@ -521,7 +557,7 @@ async function findCopy(value, activePage=page, context=generation) {
   const isReturn = activePage === 'return';
   const request = ++copyRequest;
   const stillHere = () => context === generation && request === copyRequest;
-  if (isReturn && !/^B\d{4,}$/.test(code)) throw new Error('Enter a copy code such as B0001.');
+  if (isReturn && !/^B\d{4,}$/.test(code)) throw new Error(t('Enter a copy code such as B0001.'));
   circulationQuery = value;
   circulationSnapshot = null;
   if (/^B\d{4,}$/.test(code)) {
@@ -531,37 +567,37 @@ async function findCopy(value, activePage=page, context=generation) {
   }
   const {books} = await api('/books?q='+encodeURIComponent(value.trim())+'&status=available');
   if (!stillHere()) return;
-  $('#circulation-results').innerHTML = books.map(book => '<div class="row"><div><h3>'+html(book.title)+'</h3><small>'+html(book.author)+' · '+book.available+' available</small></div>'+button('Choose copy','choose:'+book.id)+'</div>').join('') || empty('No available copies match that search.');
+  $('#circulation-results').innerHTML = books.map(book => '<div class="row"><div><h3>'+html(book.title)+'</h3><small>'+html(book.author)+' · '+t('{count} available',{count:book.available})+'</small></div>'+button(t('Choose copy'),'choose:'+book.id)+'</div>').join('') || empty(t('No available copies match that search.'));
 }
 function showCirculationCopy(copy,isReturn) {
   circulationSnapshot = copy;
   const target = $('#circulation-results');
   const eligible = isReturn ? copy.loan_id : copy.status === 'available' && !copy.archived_at;
-  const summary = '<div class="row"><span class="record-icon">'+icon('book')+'</span><div><h3>'+html(copy.title)+'</h3><small>'+html(copy.author)+' · '+html(copy.internal_code)+' · Shelf '+html(copy.shelf_location)+'</small></div>'+
-    badge(copy.archived_at?'Archived':copy.status==='available'?'Available':'Borrowed',copy.status==='borrowed'?'warn':'')+'</div>';
+  const summary = '<div class="row"><span class="record-icon">'+icon('book')+'</span><div><h3>'+html(copy.title)+'</h3><small>'+html(copy.author)+' · '+html(copy.internal_code)+' · '+t('Shelf')+' '+html(copy.shelf_location)+'</small></div>'+
+    badge(copy.archived_at?t('Archived'):copy.status==='available'?t('Available'):t('Borrowed'),copy.status==='borrowed'?'warn':'')+'</div>';
   if (!eligible) {
-    target.innerHTML = summary+empty(isReturn?'There is no open loan for this copy.':'This copy is unavailable for checkout.');
+    target.innerHTML = summary+empty(isReturn?t('There is no open loan for this copy.'):t('This copy is unavailable for checkout.'));
     return;
   }
   if (isReturn) {
-    target.innerHTML = summary+'<form id="circulation-form" class="stack"><p>Borrowed by <strong>'+html(copy.borrower_name)+'</strong> on '+niceDate(copy.checkout_date)+'. Due '+niceDate(copy.due_date)+'. '+(copy.due_date<copy.today?badge('Overdue','warn'):'')+'</p>'+
-      '<p>The return will be recorded with the current time.</p>'+formStatus+'<button class="primary">Confirm return</button></form>';
+    target.innerHTML = summary+'<form id="circulation-form" class="stack"><p>'+t('Borrowed by')+' <strong>'+html(copy.borrower_name)+'</strong> '+t('on')+' '+niceDate(copy.checkout_date)+'. '+t('Due {date}',{date:niceDate(copy.due_date)})+'. '+(copy.due_date<copy.today?badge(t('Overdue'),'warn'):'')+'</p>'+
+      '<p>'+t('The return will be recorded with the current time.')+'</p>'+formStatus+'<button class="primary">'+t('Confirm return')+'</button></form>';
     bindForm('#circulation-form',async () => {
       const context = generation;
       await api('/return',{method:'POST',data:{loan_id:copy.loan_id}});
-      showToast(copy.internal_code+' returned.');
+      showToast(t('{code} returned.',{code:copy.internal_code}));
       if (context === generation) await findCopy(copy.internal_code);
     });
   } else {
     const suggested = new Date(copy.today+'T12:00:00Z');
     suggested.setUTCDate(suggested.getUTCDate()+14);
     target.innerHTML = summary+'<form id="circulation-form" class="stack"><div class="split">'+fieldInput('Borrower name','borrower_name','',160,true)+
-      '<label>Due date<input name="due_date" type="date" required min="'+html(copy.today)+'" value="'+suggested.toISOString().slice(0,10)+'"></label></div>'+
-      formStatus+'<button class="primary">Confirm checkout</button></form>';
+      '<label>'+t('Due date')+'<input name="due_date" type="date" required min="'+html(copy.today)+'" value="'+suggested.toISOString().slice(0,10)+'"></label></div>'+
+      formStatus+'<button class="primary">'+t('Confirm checkout')+'</button></form>';
     bindForm('#circulation-form',async data => {
       const context = generation;
       await api('/checkout',{method:'POST',data:{...data,copy_id:copy.id}});
-      showToast(copy.internal_code+' checked out.');
+      showToast(t('{code} checked out.',{code:copy.internal_code}));
       if (context === generation) await findCopy(copy.internal_code);
     });
   }
@@ -570,12 +606,12 @@ async function chooseCopy(bookId) {
   const context = generation;
   const {copies} = await api('/books/'+bookId);
   if (context !== generation) return;
-  $('#circulation-results').innerHTML = '<div class="actions">'+button('Back to search results','search-back','text-button')+'</div>'+
-    (copies.filter(copy => copy.status==='available').map(copy => '<div class="row"><div><h3>'+html(copy.internal_code)+'</h3><small>Shelf '+html(copy.shelf_location)+' · '+html(copy.condition)+'</small></div>'+
-      button('Select','select-copy:'+copy.internal_code)+'</div>').join('') || empty('All copies are currently unavailable.'));
+  $('#circulation-results').innerHTML = '<div class="actions">'+button(t('Back to search results'),'search-back','text-button')+'</div>'+
+    (copies.filter(copy => copy.status==='available').map(copy => '<div class="row"><div><h3>'+html(copy.internal_code)+'</h3><small>'+t('Shelf')+' '+html(copy.shelf_location)+' · '+html(t(copy.condition))+'</small></div>'+
+      button(t('Select'),'select-copy:'+copy.internal_code)+'</div>').join('') || empty(t('All copies are currently unavailable.')));
 }
 function confirmAction(title, message, label, handler) {
-  showDialog(title,'<form id="confirm-form" class="stack"><p>'+html(message)+'</p>'+formStatus+'<div class="actions"><button class="primary">'+html(label)+'</button>'+button('Cancel','close')+'</div></form>');
+  showDialog(title,'<form id="confirm-form" class="stack"><p>'+html(message)+'</p>'+formStatus+'<div class="actions"><button class="primary">'+html(label)+'</button>'+button(t('Cancel'),'close')+'</div></form>');
   bindForm('#confirm-form',handler);
 }
 function changed(message) {
@@ -584,23 +620,23 @@ function changed(message) {
   refresh();
 }
 function oneTimePassword(password) {
-  showDialog('Account password','<div class="stack"><p>Copy this generated password and share it privately with the librarian. It is displayed here once.</p><label>Password<input readonly value="'+html(password)+'"></label>'+
-    button('Done','close','primary')+'</div>');
+  showDialog(t('Account password'),'<div class="stack"><p>'+t('Copy this generated password and share it privately with the librarian. It is displayed here once.')+'</p><label>'+t('Password')+'<input readonly value="'+html(password)+'"></label>'+
+    button(t('Done'),'close','primary')+'</div>');
   refresh();
 }
 function addStaff() {
-  showDialog('Add staff account','<form id="staff-form" class="stack">'+fieldInput('Username','username','',40,true)+
-    '<label>Role<select name="role"><option value="librarian">Librarian</option><option value="admin">Administrator</option></select></label>'+
-    formStatus+'<button class="primary">Create account</button></form>');
+  showDialog(t('Add staff account'),'<form id="staff-form" class="stack">'+fieldInput('Username','username','',40,true)+
+    '<label>'+t('Role')+'<select name="role"><option value="librarian">'+t('Librarian')+'</option><option value="admin">'+t('Administrator')+'</option></select></label>'+
+    formStatus+'<button class="primary">'+t('Create account')+'</button></form>');
   bindForm('#staff-form',async data => oneTimePassword((await api('/staff',{method:'POST',data})).password));
 }
 async function manageStaff(staffId) {
   const context = generation;
   const person = (await api('/staff')).find(record => String(record.id)===staffId);
   if (!person || generation !== context) return;
-  showDialog('Manage '+person.username,'<div class="stack"><p>'+(person.active?'This account can sign in.':'This account is disabled.')+'</p><div class="actions">'+
-    button('Reset password','staff-change:'+staffId+':reset')+
-    button(person.active?'Disable account':'Enable account','staff-change:'+staffId+':'+(person.active?'disable':'enable'),person.active?'danger':'primary')+'</div></div>');
+  showDialog(t('Manage {username}',{username:person.username}),'<div class="stack"><p>'+(person.active?t('This account can sign in.'):t('This account is disabled.'))+'</p><div class="actions">'+
+    button(t('Reset password'),'staff-change:'+staffId+':reset')+
+    button(person.active?t('Disable account'):t('Enable account'),'staff-change:'+staffId+':'+(person.active?'disable':'enable'),person.active?'danger':'primary')+'</div></div>');
 }
 async function exportFile(kind) {
   const result = await api('/export/'+kind);
@@ -626,10 +662,10 @@ async function action(event) {
     if (action === 'copy-edit') copyEditor(null,await api('/copies/'+value));
     if (action === 'archive' || action === 'restore') {
       const archiving = action === 'archive';
-      confirmAction(archiving?'Archive title':'Restore title',archiving?'The title will move to the archived catalogue. Its copies and loan history will be retained.':'The title and its copies will reappear in the active catalogue.',archiving?'Archive title':'Restore title',
+      confirmAction(archiving?t('Archive title'):t('Restore title'),archiving?t('The title will move to the archived catalogue. Its copies and loan history will be retained.'):t('The title and its copies will reappear in the active catalogue.'),archiving?t('Archive title'):t('Restore title'),
         async () => {
           await api('/books/'+value+'/'+action,{method:'POST',data:{}});
-          changed(archiving?'Title archived.':'Title restored.');
+          changed(archiving?t('Title archived.'):t('Title restored.'));
         });
     }
     if (action === 'export') await exportFile(value);
@@ -650,11 +686,11 @@ async function action(event) {
     if (action === 'staff-add') addStaff();
     if (action === 'staff-manage') await manageStaff(value);
     if (action === 'staff-change') {
-      const labels = {reset:'Reset password',disable:'Disable account',enable:'Enable account'};
-      confirmAction(labels[extra],extra==='enable'?'This librarian will be able to sign in again.':'This will revoke the librarian’s existing sessions.',labels[extra],async () => {
+      const labels = {reset:t('Reset password'),disable:t('Disable account'),enable:t('Enable account')};
+      confirmAction(labels[extra],extra==='enable'?t('This librarian will be able to sign in again.'):t('This will revoke the librarian’s existing sessions.'),labels[extra],async () => {
         const result = await api('/staff/'+value,{method:'PUT',data:{action:extra}});
         if (result.password) oneTimePassword(result.password);
-        else changed(extra==='enable'?'Account enabled.':'Account disabled.');
+        else changed(extra==='enable'?t('Account enabled.'):t('Account disabled.'));
       });
     }
     if (action === 'refresh') await refresh(true);
@@ -665,16 +701,16 @@ async function action(event) {
 $('#sign-in').onclick = startSignIn;
 $('#logout').innerHTML = icon('logout');
 $('#logout').onclick = async () => {
-  let message = 'Signed out.';
+  let message = t('Signed out.');
   try { await api('/logout',{method:'POST',data:{}}); }
-  catch { message = 'Signed out on this device. The server could not confirm session revocation.'; }
+  catch { message = t('Signed out on this device. The server could not confirm session revocation.'); }
   signOutLocal(message);
 };
 document.addEventListener('click',action);
 dialog.addEventListener('close',() => { if (!dialog.open) $('#dialog-body').replaceChildren(); });
 window.addEventListener('hashchange',navigate);
-window.addEventListener('offline',() => connection('Offline. The displayed inventory may be out of date. Changes require a connection.'));
-window.addEventListener('online',() => { connection('Reconnecting…'); syncVisible(); });
+window.addEventListener('offline',() => connection(t('Offline. The displayed inventory may be out of date. Changes require a connection.')));
+window.addEventListener('online',() => { connection(t('Reconnecting…')); syncVisible(); });
 document.addEventListener('visibilitychange',() => {
   if (!document.hidden) syncVisible();
 });
@@ -693,7 +729,7 @@ async function syncVisible() {
       if (generation !== context || busy || circulationSnapshot !== previous) return;
       if (copy.status !== previous.status || copy.loan_id !== previous.loan_id || copy.archived_at !== previous.archived_at) {
         showCirculationCopy(copy,page === 'return');
-        showToast(copy.internal_code+' was updated by another librarian.');
+        showToast(t('{code} was updated by another librarian.',{code:copy.internal_code}));
       }
     } else await refresh();
   } catch {
@@ -703,11 +739,11 @@ async function syncVisible() {
   }
 }
 setInterval(() => { if (!document.hidden) syncVisible(); },20000);
-if (!navigator.onLine) connection('Offline. Reconnect to reach the shared library.');
+if (!navigator.onLine) connection(t('Offline. Reconnect to reach the shared library.'));
 if (apiOrigin && !apiHosted) {
   const install = document.createElement('a');
-  install.href = apiOrigin+'/';
-  install.textContent = 'Open the iPhone install version';
+  install.href = apiOrigin+'/?lang='+language;
+  install.textContent = t('Open the iPhone install version');
   install.className = 'text-button';
   $('.welcome-copy').append(install);
 }

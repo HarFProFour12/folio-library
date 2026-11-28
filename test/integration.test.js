@@ -48,6 +48,11 @@ test('five accounts share a PostgreSQL catalogue and can only loan one copy once
     return token;
   }
 
+  const greekSignIn = await fetch(base+'/signin?lang=el&challenge='+'a'.repeat(64));
+  assert.equal(greekSignIn.status,200);
+  assert.match(await greekSignIn.text(),/<html lang="el">[\s\S]*Σύνδεση προσωπικού/);
+  assert.equal((await fetch(base+'/locale.js')).status,200);
+
   assert.equal((await call('/dashboard')).status,401);
   assert.equal((await call('/dashboard',null,'GET',null,{Origin:'https://untrusted.example'})).status,403);
   const adminSession = await signIn(admin,setup.trim().split(' ').at(-1));
