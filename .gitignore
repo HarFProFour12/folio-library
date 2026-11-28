@@ -1,0 +1,6 @@
+node_modules/
+.env
+*.dump
+.DS_Store
+
+frontend/vendor/

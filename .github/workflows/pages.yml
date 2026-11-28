@@ -1,0 +1,45 @@
+name: Deploy Folio to GitHub Pages
+on:
+  push:
+    branches: [main]
+    paths: ['frontend/**', 'scripts/vendor-assets.js', 'package-lock.json', '.github/workflows/pages.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci && node scripts/vendor-assets.js
+      - uses: actions/configure-pages@v5
+      - name: Configure public API origin
+        env:
+          API_ORIGIN: ${{ vars.FOLIO_API_ORIGIN }}
+        run: |
+          node --input-type=module <<'JS'
+          import {readFileSync, writeFileSync} from 'node:fs';
+          const origin = new URL(process.env.API_ORIGIN);
+          if (origin.protocol !== 'https:' || ![origin.origin, origin.origin+'/'].includes(process.env.API_ORIGIN)) {
+            throw new Error('Set FOLIO_API_ORIGIN to a public HTTPS origin.');
+          }
+          writeFileSync('frontend/config.js', 'export const API_ORIGIN = '+JSON.stringify(origin.origin)+';\nexport const SIGNIN_CLIENT = "web";\n');
+          const index = readFileSync('frontend/index.html','utf8');
+          writeFileSync('frontend/index.html',index.replace("connect-src 'self' http://localhost:* http://127.0.0.1:* https:", "connect-src 'self' "+origin.origin));
+          JS
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: frontend
+      - uses: actions/deploy-pages@v4
+        id: deployment

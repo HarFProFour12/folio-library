@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#173c32">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Folio">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' http://localhost:* http://127.0.0.1:* https:; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./assets/icon-180.png">
+  <link rel="icon" href="./assets/icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+  <title>Folio · Library Management</title>
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div id="signin" class="welcome">
+    <div class="welcome-art"><div class="mark">Folio<span>.</span></div><span class="overline">LIBRARY MANAGEMENT</span><div class="book-art" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div></div>
+    <main class="welcome-copy"><h1>Your library,<br>in good order.</h1><p>One shared catalogue for your collection and the people who look after it.</p><button class="primary" id="sign-in">Staff sign-in</button><p id="auth-status" class="muted" role="status"></p></main>
+  </div>
+  <div id="shell" hidden>
+    <aside class="sidebar">
+      <a class="brand" href="#dashboard"><img src="./assets/icon-192.png" alt="" width="38" height="38"><span>Folio<span class="brand-dot">.</span><small>LIBRARY MANAGEMENT</small></span></a>
+      <nav id="nav" aria-label="Main navigation"></nav>
+      <div class="sidebar-foot"><span id="staff-initial" class="avatar"></span><div><strong id="username"></strong><small id="role"></small></div><button id="logout" class="icon-button" aria-label="Sign out" title="Sign out"></button></div>
+    </aside>
+    <main id="main" tabindex="-1">
+      <header class="topline"><a class="mobile-brand" href="#dashboard">Folio<span>.</span></a><span id="date-label"></span><span id="sync" role="status"></span></header>
+      <div id="connection" class="notice error" role="status" hidden></div>
+      <section id="view" aria-label="Library workspace"></section>
+    </main>
+  </div>
+  <dialog id="dialog" aria-labelledby="dialog-title"><div id="dialog-body"></div></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

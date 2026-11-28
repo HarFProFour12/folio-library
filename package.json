@@ -1,0 +1,22 @@
+{
+  "name": "folio-library",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node backend/server.js",
+    "migrate": "node --env-file-if-exists=.env backend/setup.js migrate",
+    "admin": "node --env-file-if-exists=.env backend/setup.js admin",
+    "dev": "node --env-file-if-exists=.env backend/server.js",
+    "test": "node --env-file-if-exists=.env --test"
+  },
+  "dependencies": {
+    "@tesseract.js-data/ell": "1.0.0",
+    "@tesseract.js-data/eng": "1.0.0",
+    "@zxing/browser": "0.1.5",
+    "pg": "^8.16.3",
+    "tesseract.js": "6.0.1"
+  }
+}
