@@ -11,6 +11,8 @@ const greek = {
   'Back to Folio': 'Επιστροφή στο Folio',
   'Sign out': 'Αποσύνδεση',
   'Main navigation': 'Κύρια πλοήγηση',
+  'A Folio update is available.': 'Υπάρχει διαθέσιμη ενημέρωση του Folio.',
+  'Reload Folio': 'Ανανέωση Folio',
   'Library workspace': 'Χώρος εργασίας βιβλιοθήκης',
   'Open the iPhone install version': 'Έκδοση για εγκατάσταση σε iPhone',
   'Overview': 'Επισκόπηση',

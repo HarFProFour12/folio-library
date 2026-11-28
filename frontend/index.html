@@ -12,9 +12,9 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./assets/icon-180.png">
   <link rel="icon" href="./assets/icon-192.png">
-  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./styles.css?v=6">
   <title>Folio · Library Management</title>
-  <script type="module" src="./app.js"></script>
+  <script type="module" src="./app.js?v=6"></script>
 </head>
 <body>
   <a data-l10n class="skip" href="#main">Skip to content</a>
@@ -31,6 +31,7 @@
     <main id="main" tabindex="-1">
       <header class="topline"><a class="mobile-brand" href="#dashboard">Folio<span>.</span></a><span id="date-label"></span><span id="sync" role="status"></span><button class="secondary language-switch" type="button" data-language>Ελληνικά</button></header>
       <div id="connection" class="notice error" role="status" hidden></div>
+      <div id="app-update" class="notice actions" hidden><span data-l10n>A Folio update is available.</span><button type="button" class="secondary" data-l10n>Reload Folio</button></div>
       <section id="view" aria-label="Library workspace"></section>
     </main>
   </div>

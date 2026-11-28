@@ -1,6 +1,6 @@
-import {API_ORIGIN, SIGNIN_CLIENT} from './config.js';
-import {aiCoverImage, barcode, coverImage, recognize} from './capture.js';
-import {locale, normalizeLanguage, translate} from './locale.js';
+import {API_ORIGIN, SIGNIN_CLIENT} from './config.js?v=6';
+import {aiCoverImage, barcode, coverImage, recognize} from './capture.js?v=6';
+import {locale, normalizeLanguage, translate} from './locale.js?v=6';
 
 const requestedLanguage = new URLSearchParams(location.search).get('lang');
 let savedLanguage;
@@ -839,5 +839,20 @@ if (apiOrigin && !apiHosted) {
   install.className = 'text-button';
   $('.welcome-copy').append(install);
 }
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  let controlled = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.addEventListener('controllerchange',() => {
+    if (controlled) $('#app-update').hidden = false;
+    controlled = true;
+  });
+  $('#app-update button').onclick = () => location.reload();
+  navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(registration => {
+    const check = () => {
+      if (!document.hidden && navigator.onLine) registration.update().catch(() => {});
+    };
+    document.addEventListener('visibilitychange',check);
+    window.addEventListener('pageshow',check);
+    window.addEventListener('online',check);
+  }).catch(() => {});
+}
 init();

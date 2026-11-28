@@ -1,20 +1,35 @@
-const CACHE = 'folio-shell-v5';
-const shell = ['./','./index.html','./styles.css','./app.js','./config.js','./capture.js','./locale.js','./manifest.webmanifest',
+const CACHE = 'folio-shell-v6';
+const shell = ['./','./index.html','./styles.css?v=6','./app.js?v=6','./config.js?v=6','./capture.js?v=6','./locale.js?v=6','./manifest.webmanifest',
   './assets/icon-180.png','./assets/icon-192.png','./assets/icon-512.png'];
 const urls = new Set(shell.map(path => new URL(path,self.registration.scope).href));
+
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(shell)));
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    await cache.addAll([...urls].map(url => new Request(url,{cache:'reload'})));
+    await self.skipWaiting();
+  })());
 });
 self.addEventListener('activate', event => {
-  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('folio-shell-') && key !== CACHE).map(key => caches.delete(key)))));
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(key => key.startsWith('folio-shell-') && key !== CACHE).map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
 });
 self.addEventListener('fetch', event => {
   const requestUrl = new URL(event.request.url);
-  // The language switch uses a query on the shell, including when a device is offline.
-  if (event.request.mode === 'navigate' && requestUrl.searchParams.has('lang')) requestUrl.searchParams.delete('lang');
+  // Language preferences change the rendered page, not the cached HTML.
+  if (event.request.mode === 'navigate') requestUrl.searchParams.delete('lang');
   if (event.request.method !== 'GET' || !urls.has(requestUrl.href)) return;
-  event.respondWith(fetch(event.request).then(async response => {
-    if (response.ok) await (await caches.open(CACHE)).put(event.request,response.clone());
-    return response;
-  }).catch(async () => (await caches.match(requestUrl.href)) || Response.error()));
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    try {
+      const response = await fetch(event.request,{cache:'reload'});
+      if (response.ok) await cache.put(requestUrl.href,response.clone());
+      return response;
+    } catch {
+      return (await cache.match(requestUrl.href)) || Response.error();
+    }
+  })());
 });
