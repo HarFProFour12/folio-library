@@ -245,7 +245,7 @@ const bookRow = book => '<div class="row"><span class="record-icon">'+icon('book
 function dashboard(data) {
   const {stats,books,loans} = data;
   return '<div class="hero"><div><span class="overline">'+t('LIBRARY OVERVIEW')+'</span><h1>'+t('Library desk')+'</h1><p>'+t('Keep track of your collection and today’s circulation.')+'</p></div><div class="actions">'+
-    button(t('Add book'),'add','primary','plus')+link(t('Check out'),'#borrow','secondary','borrow')+'</div></div>'+
+    button(t('Add book'),'add','primary','plus')+button(t('Batch upload'),'batch-add')+link(t('Check out'),'#borrow','secondary','borrow')+'</div></div>'+
     '<div class="metrics">'+metric(t('Physical copies'),stats.total,'book')+metric(t('Available'),stats.available,'check')+
     metric(t('Borrowed'),stats.borrowed,'borrow')+metric(t('Overdue'),stats.overdue,'clock')+'</div>'+
     '<div class="columns"><section class="panel"><div class="panel-head"><h2>'+t('Recently catalogued')+'</h2>'+link(t('Catalogue'),'#catalogue','text-button')+'</div><div class="rows">'+
@@ -255,7 +255,7 @@ function dashboard(data) {
 }
 
 function catalogue() {
-  return heading(t('Catalogue'),t('Search titles and manage their physical copies.'),button(t('Inventory CSV'),'export:inventory','secondary','download')+button(t('Add book'),'add','primary','plus'))+
+  return heading(t('Catalogue'),t('Search titles and manage their physical copies.'),button(t('Inventory CSV'),'export:inventory','secondary','download')+button(t('Add book'),'add','primary','plus')+button(t('Batch upload'),'batch-add'))+
     '<form id="catalogue-filter" class="panel filters"><label>'+t('Search')+'<input name="q" type="search" maxlength="240" placeholder="'+t('Title, author or B0001')+'"></label>'+
     '<label>'+t('Shelf')+'<select name="shelf"><option value="">'+t('All shelves')+'</option></select></label><label>'+t('Availability')+'<select name="status"><option value="">'+t('Any status')+'</option><option value="available">'+t('Available')+'</option><option value="borrowed">'+t('Borrowed')+'</option></select></label>'+
     '<label>'+t('Collection')+'<select name="archived"><option value="0">'+t('Active titles')+'</option><option value="1">'+t('Archived titles')+'</option></select></label><button class="secondary">'+t('Search')+'</button></form><p id="catalogue-count" class="muted" aria-live="polite"></p><div id="catalogue-list" class="catalogue"></div>';
@@ -388,10 +388,37 @@ const copyInputs = (copy={}) => '<label>'+t('Condition')+'<select name="conditio
 const shelfLabel = copy => copy.shelf_location ? t('Shelf')+' '+html(copy.shelf_location) : '';
 const copyDescription = copy => [shelfLabel(copy),html(t(copy.condition))].filter(Boolean).join(' · ');
 const fieldInput = (label,key,value,max,required=false) => '<label>'+t(label)+'<input name="'+key+'" maxlength="'+max+'" value="'+html(value)+'" '+(required?'required':'')+'></label>';
-function bookEditor(book) {
+function batchCoverPicker() {
+  showDialog(t('Batch upload'),'<form id="batch-cover-form" class="stack">'+
+    '<p>'+t('Select several cover photos. Review and save each book separately.')+'</p>'+
+    '<label>'+t('Cover photos')+'<input type="file" accept="image/*" multiple required></label>'+
+    '<button class="primary">'+t('Start review')+'</button></form>');
+  const form = $('#batch-cover-form');
+  form.onsubmit = event => {
+    event.preventDefault();
+    if (busy) return;
+    const files = Array.from($('input',form).files);
+    if (files.length) reviewCoverBatch({files,index:0,saved:0,skipped:0});
+  };
+}
+
+function reviewCoverBatch(batch) {
+  if (batch.index < batch.files.length) {
+    bookEditor(undefined,batch);
+    return;
+  }
+  showDialog(t('Batch complete'),'<div class="stack"><p>'+t('{saved} saved · {skipped} skipped',{
+    saved:number(batch.saved),skipped:number(batch.skipped)
+  })+'</p>'+button(t('Done'),'close','primary')+'</div>');
+}
+
+function bookEditor(book,batch) {
   const edit = Boolean(book);
   let cover = undefined;
-  showDialog(edit?t('Edit title'):t('Add a book'),'<form id="book-form" class="stack">'+
+  const batchProgress = batch ? '<p class="notice">'+html(t('Cover {current} of {total}',{
+    current:number(batch.index+1),total:number(batch.files.length)
+  }))+' · '+html(batch.files[batch.index].name)+'</p>' : '';
+  showDialog(edit?t('Edit title'):t('Add a book'),'<form id="book-form" class="stack">'+batchProgress+
     '<div class="panel stack"><div class="split">'+captureLabel(t('Photograph cover'),'cover-camera')+'<label>'+t('Choose cover image')+'<input id="cover-file" type="file" accept="image/*"></label></div>'+
     '<div class="split"><label>'+t('OCR language')+'<select id="ocr-language"><option value="eng">'+t('English')+'</option><option value="ell">'+t('Greek')+'</option><option value="eng+ell">'+t('English and Greek')+'</option></select></label>'+
     button(t('Read cover text'),'ocr')+'</div>'+
@@ -401,7 +428,9 @@ function bookEditor(book) {
     button(t('Remove cover'),'remove-cover','text-button')+'</div>'+
     fieldInput('Title','title',book?.title,240,true)+fieldInput('Author','author',book?.author,240,true)+fieldInput('Publisher','publisher',book?.publisher,240)+
     '<label>'+t('Description')+'<textarea name="description" maxlength="4000">'+html(book?.description)+'</textarea></label>'+
-    (edit?'':copyInputs())+formStatus+'<div id="duplicates" class="stack" hidden></div><div class="actions"><button class="primary">'+(edit?t('Save changes'):t('Save book and copy'))+'</button></div></form>');
+    (edit?'':copyInputs())+formStatus+'<div id="duplicates" class="stack" hidden></div><div class="actions">'+
+    '<button type="submit" class="primary">'+(edit?t('Save changes'):t('Save book and copy'))+'</button>'+
+    (batch ? button(t('Skip cover'),'batch-skip','text-button') : '')+'</div></form>');
   const form = $('#book-form');
   if (language === 'el') $('#ocr-language',form).value = 'ell';
   const image = $('#cover-preview',form);
@@ -423,14 +452,12 @@ function bookEditor(book) {
   }
   updateCover(book?.cover_image);
   setRecognitionBusy(false);
-  for (const input of fileInputs) input.onchange = async () => {
-    const selected = input.files[0];
-    if (!selected) return;
+  async function loadCover(selected) {
     const context = ++photoGeneration;
     file = selected;
     setRecognitionBusy(false);
     status.textContent = t('Preparing cover preview…');
-    const save = $('button[type=submit],button:not([type])',form);
+    const save = $('button[type=submit]',form);
     save.disabled = true;
     try {
       const image = await coverImage(selected);
@@ -443,14 +470,26 @@ function bookEditor(book) {
     } finally {
       if (context === photoGeneration) save.disabled = false;
     }
+  }
+  for (const input of fileInputs) input.onchange = () => {
+    if (input.files[0]) loadCover(input.files[0]);
   };
+  if (batch) {
+    loadCover(batch.files[batch.index]);
+    $('[data-action=batch-skip]',form).onclick = () => {
+      if (busy) return;
+      batch.skipped++;
+      batch.index++;
+      reviewCoverBatch(batch);
+    };
+  }
   $('[data-action=remove-cover]',form).onclick = () => {
     photoGeneration++;
     file = undefined;
     cover = null;
     fileInputs.forEach(input => {input.value = '';});
     setRecognitionBusy(false);
-    $('button:not([type])',form).disabled = false;
+    $('button[type=submit]',form).disabled = false;
     $('#ocr-label',form).hidden = true;
     updateCover(null);
     status.textContent = t('Cover removed.');
@@ -540,7 +579,14 @@ function bookEditor(book) {
       };
       return;
     }
-    changed(edit?t('Title updated.'):t('Copy {code} catalogued.',{code:result.internal_code}));
+    const message = edit?t('Title updated.'):t('Copy {code} catalogued.',{code:result.internal_code});
+    if (batch) {
+      batch.saved++;
+      batch.index++;
+      showToast(message);
+      refresh();
+      if (dialog.open && form.isConnected) reviewCoverBatch(batch);
+    } else changed(message);
   }
   bindForm('#book-form',save);
 }
@@ -702,6 +748,7 @@ async function action(event) {
   try {
     if (action === 'close') dialog.close();
     if (action === 'add') bookEditor();
+    if (action === 'batch-add') batchCoverPicker();
     if (action === 'book') await bookDetails(value);
     if (action === 'copy-add') copyEditor(value);
     if (action === 'copy-edit') copyEditor(null,await api('/copies/'+value));
