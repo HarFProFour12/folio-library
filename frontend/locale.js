@@ -91,8 +91,6 @@ const greek = {
   'Good': 'Καλή',
   'Fair': 'Μέτρια',
   'Poor': 'Κακή',
-  'Shelf location': 'Θέση στο ράφι',
-  'e.g. A-03': 'π.χ. A-03',
   'Condition': 'Κατάσταση',
   'Edit title': 'Επεξεργασία τίτλου',
   'Add a book': 'Προσθήκη βιβλίου',

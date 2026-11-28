@@ -382,8 +382,11 @@ async function refresh(reportErrors=false) {
 }
 
 const conditions = ['Excellent','Good','Fair','Poor'];
-const copyInputs = (copy={}) => '<div class="split"><label>'+t('Shelf location')+'<input name="shelf_location" required maxlength="80" placeholder="'+t('e.g. A-03')+'" value="'+html(copy.shelf_location)+'"></label>'+
-  '<label>'+t('Condition')+'<select name="condition">'+conditions.map(condition => '<option'+(condition===(copy.condition||'Good')?' selected':'')+' value="'+condition+'">'+t(condition)+'</option>').join('')+'</select></label></div>';
+const copyInputs = (copy={}) => '<label>'+t('Condition')+'<select name="condition">'+
+  conditions.map(condition => '<option'+(condition===(copy.condition||'Good')?' selected':'')+' value="'+condition+'">'+t(condition)+'</option>').join('')+
+  '</select></label>';
+const shelfLabel = copy => copy.shelf_location ? t('Shelf')+' '+html(copy.shelf_location) : '';
+const copyDescription = copy => [shelfLabel(copy),html(t(copy.condition))].filter(Boolean).join(' · ');
 const fieldInput = (label,key,value,max,required=false) => '<label>'+t(label)+'<input name="'+key+'" maxlength="'+max+'" value="'+html(value)+'" '+(required?'required':'')+'></label>';
 function bookEditor(book) {
   const edit = Boolean(book);
@@ -546,7 +549,7 @@ async function bookDetails(bookId) {
   const context = generation;
   const book = await api('/books/'+bookId);
   if (context !== generation) return;
-  const records = book.copies.map(copy => '<div class="record"><div class="row"><div><h3>'+html(copy.internal_code)+'</h3><small>'+t('Shelf')+' '+html(copy.shelf_location)+' · '+html(t(copy.condition))+'</small></div>'+
+  const records = book.copies.map(copy => '<div class="record"><div class="row"><div><h3>'+html(copy.internal_code)+'</h3><small>'+copyDescription(copy)+'</small></div>'+
     badge(copy.status==='available'?t('Available'):t('Borrowed'),copy.status==='borrowed'?'warn':'')+'</div>'+
     (book.archived_at?'':'<div class="actions">'+button(t('Edit copy'),'copy-edit:'+copy.internal_code)+
       button(copy.status==='available'?t('Check out'):t('Return'),'circulate:'+copy.internal_code+':'+copy.status)+'</div>')+'</div>').join('');
@@ -615,7 +618,7 @@ function showCirculationCopy(copy,isReturn) {
   circulationSnapshot = copy;
   const target = $('#circulation-results');
   const eligible = isReturn ? copy.loan_id : copy.status === 'available' && !copy.archived_at;
-  const summary = '<div class="row"><span class="record-icon">'+icon('book')+'</span><div><h3>'+html(copy.title)+'</h3><small>'+html(copy.author)+' · '+html(copy.internal_code)+' · '+t('Shelf')+' '+html(copy.shelf_location)+'</small></div>'+
+  const summary = '<div class="row"><span class="record-icon">'+icon('book')+'</span><div><h3>'+html(copy.title)+'</h3><small>'+html(copy.author)+' · '+html(copy.internal_code)+(copy.shelf_location?' · '+shelfLabel(copy):'')+'</small></div>'+
     badge(copy.archived_at?t('Archived'):copy.status==='available'?t('Available'):t('Borrowed'),copy.status==='borrowed'?'warn':'')+'</div>';
   if (!eligible) {
     target.innerHTML = summary+empty(isReturn?t('There is no open loan for this copy.'):t('This copy is unavailable for checkout.'));
@@ -649,7 +652,7 @@ async function chooseCopy(bookId) {
   const {copies} = await api('/books/'+bookId);
   if (context !== generation) return;
   $('#circulation-results').innerHTML = '<div class="actions">'+button(t('Back to search results'),'search-back','text-button')+'</div>'+
-    (copies.filter(copy => copy.status==='available').map(copy => '<div class="row"><div><h3>'+html(copy.internal_code)+'</h3><small>'+t('Shelf')+' '+html(copy.shelf_location)+' · '+html(t(copy.condition))+'</small></div>'+
+    (copies.filter(copy => copy.status==='available').map(copy => '<div class="row"><div><h3>'+html(copy.internal_code)+'</h3><small>'+copyDescription(copy)+'</small></div>'+
       button(t('Select'),'select-copy:'+copy.internal_code)+'</div>').join('') || empty(t('All copies are currently unavailable.')));
 }
 function confirmAction(title, message, label, handler) {
