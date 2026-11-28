@@ -22,9 +22,12 @@ export function isCoverPhoto(value) {
 }
 
 export function parseCoverSuggestion(content) {
-  if (typeof content !== 'string') throw new Error('Missing AI result');
-  const cleaned = content.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i,'$1');
-  const result = JSON.parse(cleaned);
+  // Cloudflare may return an object for JSON mode or a JSON string for chat messages.
+  let result = content;
+  if (typeof content === 'string') {
+    const cleaned = content.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i,'$1');
+    result = JSON.parse(cleaned);
+  }
   if (!result || typeof result !== 'object' || Array.isArray(result)) throw new Error('Invalid AI result');
   return Object.fromEntries(['title','author','publisher'].map(key => {
     const value = typeof result[key] === 'string' ? result[key].trim() : '';
@@ -47,7 +50,9 @@ export async function identifyCover(image, request = fetch) {
     redirect:'error',
     headers:{Authorization:'Bearer '+process.env.CLOUDFLARE_WORKERS_AI_TOKEN,'Content-Type':'application/json'},
     body:JSON.stringify({
-      store:false, temperature:0, max_tokens:400,
+      store:false, temperature:0, max_completion_tokens:512,
+      chat_template_kwargs:{enable_thinking:false},
+      response_format:{type:'json_object'},
       options:{rejectIfBusy:true},
       messages:[{role:'user',content:[
         {type:'text',text:instruction},
@@ -63,11 +68,13 @@ export async function identifyCover(image, request = fetch) {
     console.warn('Cover AI provider rejected request',response.status,Number.isInteger(code) ? code : '');
     throw new Error('Cloudflare rejected the cover request');
   }
-  const content = completion?.result?.choices?.[0]?.message?.content ?? completion?.result?.response;
+  const choice = completion?.result?.choices?.[0];
+  const content = choice?.message?.content ?? completion?.result?.response;
   try {
     return parseCoverSuggestion(content);
   } catch {
-    console.warn('Cover AI provider returned an invalid suggestion');
+    console.warn('Cover AI provider returned an invalid suggestion',
+      choice?.finish_reason === 'length' ? 'length' : '', typeof content);
     throw new Error('Cloudflare returned an invalid cover suggestion');
   }
 }

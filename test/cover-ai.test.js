@@ -18,6 +18,7 @@ test('AI suggestions preserve Greek text and omit uncertain or invalid fields', 
   assert.deepEqual(result,{title:'Ελληνικός τίτλος',author:null,publisher:null});
   assert.throws(() => parseCoverSuggestion('This looks like a book.'));
   assert.throws(() => parseCoverSuggestion('[]'));
+  assert.deepEqual(parseCoverSuggestion({title:'Ελληνικά',author:null,publisher:null}),{title:'Ελληνικά',author:null,publisher:null});
 });
 
 test('Workers AI receives only the cover and fixed prompt and can refuse at its quota', async () => {
@@ -26,6 +27,8 @@ test('Workers AI receives only the cover and fixed prompt and can refuse at its 
     const body = JSON.parse(options.body);
     assert.equal(options.method,'POST');
     assert.equal(body.store,false);
+    assert.deepEqual(body.response_format,{type:'json_object'});
+    assert.equal(body.chat_template_kwargs.enable_thinking,false);
     assert.equal(body.messages[0].content.length,2);
     assert.deepEqual(body.messages[0].content[1],{type:'image_url',image_url:{url:sample}});
     return Response.json({success:true,result:{choices:[{message:{content:JSON.stringify({title:'Ο Χάρι Πότερ'})}}]}});
