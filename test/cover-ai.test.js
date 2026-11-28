@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {identifyCover,isCoverPhoto,parseCoverSuggestion} from '../backend/cover-ai.js';
+
+const sample = 'data:image/jpeg;base64,'+Buffer.from([255,216,255,224,255,217]).toString('base64');
+
+test('AI cover validation only accepts bounded, canonically encoded JPEG data', () => {
+  assert.ok(isCoverPhoto(sample));
+  assert.equal(isCoverPhoto('https://example.com/cover.jpg'),false);
+  assert.equal(isCoverPhoto(sample+'='),false);
+  assert.equal(isCoverPhoto(sample.replace('jpeg','png')),false);
+  assert.equal(isCoverPhoto('data:image/jpeg;base64,QUJD'),false);
+  assert.equal(isCoverPhoto(sample+'A'.repeat(500000)),false);
+});
+
+test('AI suggestions preserve Greek text and omit uncertain or invalid fields', () => {
+  const result = parseCoverSuggestion('```json\n{"title":" Ελληνικός τίτλος ","author":null,"publisher":"x\\u0000y","isbn":123}\n```');
+  assert.deepEqual(result,{title:'Ελληνικός τίτλος',author:null,publisher:null});
+  assert.throws(() => parseCoverSuggestion('This looks like a book.'));
+  assert.throws(() => parseCoverSuggestion('[]'));
+});
+
+test('Workers AI receives only the cover and fixed prompt and can refuse at its quota', async () => {
+  const result = await identifyCover(sample,async (url,options) => {
+    assert.match(url,/^https:\/\/api\.cloudflare\.com\/client\/v4\/accounts\/[^/]+\/ai\/v1\/chat\/completions$/);
+    const body = JSON.parse(options.body);
+    assert.equal(options.method,'POST');
+    assert.equal(body.store,false);
+    assert.equal(body.messages[0].content.length,2);
+    assert.deepEqual(body.messages[0].content[1],{type:'image_url',image_url:{url:sample}});
+    assert.equal(body.model,'@cf/qwen/qwen3.8-27b');
+    return Response.json({choices:[{message:{content:JSON.stringify({title:'Ο Χάρι Πότερ'})}}]});
+  });
+  assert.deepEqual(result,{title:'Ο Χάρι Πότερ',author:null,publisher:null});
+  assert.equal(await identifyCover(sample,async () => new Response(null,{status:429})),null);
+});

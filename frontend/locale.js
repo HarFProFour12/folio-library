@@ -244,7 +244,18 @@ const greek = {
   'The server is temporarily unavailable. Refresh and check the record before retrying.': 'Ο διακομιστής δεν είναι προσωρινά διαθέσιμος. Ανανεώστε τη σελίδα και ελέγξτε την εγγραφή πριν δοκιμάσετε ξανά.',
   'Field {field} is required and may have at most {max} characters.': 'Το πεδίο «{field}» είναι υποχρεωτικό και επιτρέπει έως {max} χαρακτήρες.',
   'Field {field} may have at most {max} characters.': 'Το πεδίο «{field}» επιτρέπει έως {max} χαρακτήρες.',
-  'Cover image': 'Εικόνα εξωφύλλου'
+  'Cover image': 'Εικόνα εξωφύλλου',
+  'Identify cover with AI': 'Αναγνώριση εξωφύλλου με ΤΝ',
+  'Sends only the selected cover photo to Cloudflare.': 'Αποστέλλεται μόνο η επιλεγμένη φωτογραφία εξωφύλλου στο Cloudflare.',
+  'Identifying the cover…': 'Αναγνώριση εξωφύλλου…',
+  'Review the AI suggestions before saving.': 'Ελέγξτε τις προτάσεις της ΤΝ πριν από την αποθήκευση.',
+  'AI found details. Clear a field to let AI suggest a replacement.': 'Η ΤΝ βρήκε στοιχεία. Αδειάστε ένα πεδίο για να προτείνει νέα τιμή.',
+  'AI could not read this cover. Try a clearer photo or enter the details manually.': 'Η ΤΝ δεν μπόρεσε να διαβάσει το εξώφυλλο. Δοκιμάστε πιο καθαρή φωτογραφία ή εισαγάγετε τα στοιχεία χειροκίνητα.',
+  'AI cover identification is not configured. Use OCR or enter the details manually.': 'Η αναγνώριση εξωφύλλου με ΤΝ δεν έχει ρυθμιστεί. Χρησιμοποιήστε την αναγνώριση κειμένου ή εισαγάγετε τα στοιχεία χειροκίνητα.',
+  'Choose a valid JPEG cover photo for AI.': 'Επιλέξτε έγκυρη φωτογραφία εξωφύλλου JPEG για την ΤΝ.',
+  'The AI cover limit is reached. Use OCR or try again tomorrow.': 'Έχει εξαντληθεί το όριο αναγνώρισης με ΤΝ. Χρησιμοποιήστε την αναγνώριση κειμένου ή δοκιμάστε αύριο.',
+  'AI is busy or at its usage limit. Use OCR or try again later.': 'Η ΤΝ είναι απασχολημένη ή έχει φτάσει το όριο χρήσης. Χρησιμοποιήστε την αναγνώριση κειμένου ή δοκιμάστε αργότερα.',
+  'AI could not identify this cover right now. Use OCR or enter the details manually.': 'Η ΤΝ δεν μπόρεσε να αναγνωρίσει το εξώφυλλο αυτή τη στιγμή. Χρησιμοποιήστε την αναγνώριση κειμένου ή εισαγάγετε τα στοιχεία χειροκίνητα.'
 };
 
 export const normalizeLanguage = value => value === 'el' ? 'el' : 'en';

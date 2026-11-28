@@ -1,4 +1,4 @@
-const CACHE = 'folio-shell-v2';
+const CACHE = 'folio-shell-v3';
 const shell = ['./','./index.html','./styles.css','./app.js','./config.js','./capture.js','./locale.js','./manifest.webmanifest',
   './assets/icon-180.png','./assets/icon-192.png','./assets/icon-512.png'];
 const urls = new Set(shell.map(path => new URL(path,self.registration.scope).href));

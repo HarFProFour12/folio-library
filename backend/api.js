@@ -1,3 +1,4 @@
+import {coverAiEnabled, identifyCover, isCoverPhoto, reserveCoverRequest} from './cover-ai.js';
 import {digest, hashPassword, query, token, transaction, usernamePattern, verifyPassword} from './db.js';
 
 export class HttpError extends Error {
@@ -113,11 +114,25 @@ export async function route(req, path, params, user) {
   let data = {};
   if (['POST','PUT'].includes(method)) {
     if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) fail(415,'Expected JSON.');
-    const body = await readBody(req);
+    const body = await readBody(req,path === '/cover-ai' ? 510000 : undefined);
     try { data = JSON.parse(body); } catch { invalid('Invalid JSON.'); }
     if (!data || typeof data !== 'object' || Array.isArray(data)) invalid('Expected an object.');
   }
-  if (read && path === '/me') return {id:user.id, username:user.username, role:user.role};
+  if (read && path === '/me') return {id:user.id, username:user.username, role:user.role, cover_ai:coverAiEnabled()};
+  if (method === 'POST' && path === '/cover-ai') {
+    if (!coverAiEnabled()) fail(503,'AI cover identification is not configured. Use OCR or enter the details manually.');
+    if (!isCoverPhoto(data.image)) invalid('Choose a valid JPEG cover photo for AI.');
+    const quotaMessage = 'The AI cover limit is reached. Use OCR or try again tomorrow.';
+    if (!await reserveCoverRequest()) fail(429,quotaMessage);
+    let suggestion;
+    try {
+      suggestion = await identifyCover(data.image);
+    } catch {
+      fail(502,'AI could not identify this cover right now. Use OCR or enter the details manually.');
+    }
+    if (!suggestion) fail(429,'AI is busy or at its usage limit. Use OCR or try again later.');
+    return suggestion;
+  }
   if (method === 'POST' && path === '/logout') {
     await query('DELETE FROM sessions WHERE token_hash=$1',[user.hash]);
     return {};

@@ -44,6 +44,10 @@ async function photo(file, size, quality) {
   }
 }
 export const coverImage = file => photo(file,480,.72);
+export async function aiCoverImage(file) {
+  const image = await photo(file,1100,.84);
+  return image.length <= 500000 ? image : photo(file,800,.72);
+}
 
 export async function recognize(file, language, progress) {
   const source = await photo(file,1700,.9);

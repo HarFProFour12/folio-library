@@ -44,3 +44,11 @@ For iPhone installation, open **Open the iPhone install version** from the Pages
 - Each checkout locks the copy record and a partial unique index prevents multiple open loans. A database trigger updates availability in the same transaction as loan creation or return. Historical loans remain visible after archiving a title.
 - Private API data is fetched with `no-store`. The service worker caches the static shell only. When offline, the page warns that displayed data may have changed and requires reconnection before committing any inventory or loan updates.
 - Use [the backup procedure](BACKUPS.md) regularly. CSV files are for inventory and reporting.
+
+## Optional AI cover identification
+
+Use a Cloudflare account on **Workers Free** without paid Workers or AI Gateway credits. Under **My Profile → API Tokens**, use the Workers AI template or create a token with **Account → Workers AI → Read** for only that account. Put `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_WORKERS_AI_TOKEN` in the Render service's private environment variables. Never put the token in the Pages configuration or repository. [Cloudflare setup](https://developers.cloudflare.com/workers-ai/get-started/rest-api/) · [Free quota](https://developers.cloudflare.com/workers-ai/platform/pricing/)
+
+Apply migrations before serving the API. Folio enables the button for signed-in staff when both settings are present. It allows at most 100 AI cover requests per day across the library. Cloudflare may reject requests sooner when the account's daily free allocation is exhausted. Folio then keeps OCR and manual entry available.
+
+The AI action sends only the selected JPEG cover and a fixed instruction to Workers AI. It does not send book form values, staff information, or borrower records. Folio fills empty catalogue fields and may replace its own untouched OCR title. Staff review and save suggestions in the regular book form. [Cloudflare data usage](https://developers.cloudflare.com/workers-ai/platform/data-usage/)

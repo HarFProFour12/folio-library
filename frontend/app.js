@@ -1,5 +1,5 @@
 import {API_ORIGIN, SIGNIN_CLIENT} from './config.js';
-import {barcode, coverImage, recognize} from './capture.js';
+import {aiCoverImage, barcode, coverImage, recognize} from './capture.js';
 import {locale, normalizeLanguage, translate} from './locale.js';
 
 const requestedLanguage = new URLSearchParams(location.search).get('lang');
@@ -391,7 +391,9 @@ function bookEditor(book) {
   showDialog(edit?t('Edit title'):t('Add a book'),'<form id="book-form" class="stack">'+
     '<div class="panel stack"><div class="split">'+captureLabel(t('Photograph cover'),'cover-camera')+'<label>'+t('Choose cover image')+'<input id="cover-file" type="file" accept="image/*"></label></div>'+
     '<div class="split"><label>'+t('OCR language')+'<select id="ocr-language"><option value="eng">'+t('English')+'</option><option value="ell">'+t('Greek')+'</option><option value="eng+ell">'+t('English and Greek')+'</option></select></label>'+
-    button(t('Read cover text'),'ocr')+'</div><p id="ocr-progress" class="muted" role="status"></p><label id="ocr-label" hidden>'+t('Detected text')+'<textarea id="ocr-text" readonly></textarea></label>'+
+    button(t('Read cover text'),'ocr')+'</div>'+
+    (staff.cover_ai ? '<div class="actions">'+button(t('Identify cover with AI'),'identify-cover')+'</div><small>'+t('Sends only the selected cover photo to Cloudflare.')+'</small>' : '')+
+    '<p id="ocr-progress" class="muted" role="status"></p><label id="ocr-label" hidden>'+t('Detected text')+'<textarea id="ocr-text" readonly></textarea></label>'+
     '<img id="cover-preview" class="detail-cover" alt="'+t('Cover preview')+'" hidden>'+
     button(t('Remove cover'),'remove-cover','text-button')+'</div>'+
     fieldInput('Title','title',book?.title,240,true)+fieldInput('Author','author',book?.author,240,true)+fieldInput('Publisher','publisher',book?.publisher,240)+
@@ -402,22 +404,28 @@ function bookEditor(book) {
   const image = $('#cover-preview',form);
   const status = $('#ocr-progress',form);
   const readButton = $('[data-action=ocr]',form);
+  const aiButton = $('[data-action=identify-cover]',form);
   const fileInputs = [...form.querySelectorAll('input[type=file]')];
   let file;
   let photoGeneration = 0;
+  let lastOcrTitle;
+  function setRecognitionBusy(active) {
+    readButton.disabled = active || !file;
+    if (aiButton) aiButton.disabled = active || !file;
+  }
   function updateCover(value) {
     image.hidden = !value;
     if (value) image.src = value;
     else image.removeAttribute('src');
   }
   updateCover(book?.cover_image);
-  readButton.disabled = true;
+  setRecognitionBusy(false);
   for (const input of fileInputs) input.onchange = async () => {
     const selected = input.files[0];
     if (!selected) return;
     const context = ++photoGeneration;
     file = selected;
-    readButton.disabled = false;
+    setRecognitionBusy(false);
     status.textContent = t('Preparing cover preview…');
     const save = $('button[type=submit],button:not([type])',form);
     save.disabled = true;
@@ -438,7 +446,7 @@ function bookEditor(book) {
     file = undefined;
     cover = null;
     fileInputs.forEach(input => {input.value = '';});
-    readButton.disabled = true;
+    setRecognitionBusy(false);
     $('button:not([type])',form).disabled = false;
     $('#ocr-label',form).hidden = true;
     updateCover(null);
@@ -447,7 +455,7 @@ function bookEditor(book) {
   readButton.onclick = async () => {
     if (!file || busy) return;
     const context = photoGeneration;
-    readButton.disabled = true;
+    setRecognitionBusy(true);
     status.textContent = t('Loading OCR…');
     try {
       const text = await recognize(file,$('#ocr-language',form).value,(message,values) => {
@@ -458,13 +466,47 @@ function bookEditor(book) {
         $('#ocr-label',form).hidden = false;
         $('#ocr-text',form).value = text;
         const candidate = text.split('\n').map(line => line.trim()).filter(line => line.length >= 3).sort((a,b) => b.length-a.length)[0];
-        if (!form.elements.title.value && candidate) form.elements.title.value = candidate.slice(0,240);
+        if (!form.elements.title.value && candidate) {
+          lastOcrTitle = candidate.slice(0,240);
+          form.elements.title.value = lastOcrTitle;
+        }
       }
       status.textContent = text ? t('Review the suggestion and complete the details before saving.') : t('No clear text was detected. Enter the details manually.');
     } catch (error) {
       if (photoGeneration === context) status.textContent = t(error.message || 'OCR failed. Enter the details manually.');
     } finally {
-      if (photoGeneration === context) readButton.disabled = false;
+      if (photoGeneration === context) setRecognitionBusy(false);
+    }
+  };
+
+  if (aiButton) aiButton.onclick = async () => {
+    if (!file || busy) return;
+    const context = photoGeneration;
+    setRecognitionBusy(true);
+    status.textContent = t('Identifying the cover…');
+    try {
+      const image = await aiCoverImage(file);
+      if (photoGeneration !== context || !form.isConnected || !dialog.open) return;
+      const suggestion = await api('/cover-ai',{method:'POST',data:{image}});
+      if (photoGeneration !== context || !form.isConnected || !dialog.open) return;
+      let applied = false;
+      for (const key of ['title','author','publisher']) {
+        const input = form.elements[key];
+        if (suggestion[key] && (!input.value.trim() || key === 'title' && input.value === lastOcrTitle)) {
+          input.value = suggestion[key];
+          applied = true;
+        }
+      }
+      if (applied) lastOcrTitle = undefined;
+      status.textContent = t(applied
+        ? 'Review the AI suggestions before saving.'
+        : Object.values(suggestion).some(Boolean)
+          ? 'AI found details. Clear a field to let AI suggest a replacement.'
+          : 'AI could not read this cover. Try a clearer photo or enter the details manually.');
+    } catch (error) {
+      if (photoGeneration === context) status.textContent = t(error.message);
+    } finally {
+      if (photoGeneration === context) setRecognitionBusy(false);
     }
   };
 
