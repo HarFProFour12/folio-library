@@ -170,3 +170,21 @@ dialog::backdrop { background: #0c231d91; }
 @media (prefers-reduced-motion: no-preference) {
   button,a { transition: background-color .15s,border-color .15s; }
 }
+
+.bulk-cover { display: grid; grid-template-columns: minmax(0,1fr); gap: .75rem; align-items: start; }
+.bulk-cover > img { width: 76px; max-height: 112px; object-fit: contain; }
+[data-bulk-row] { min-width: 0; overflow-wrap: anywhere; }
+[data-bulk-row] legend { font-weight: 650; padding-inline: .35rem; max-width: 100%; }
+@media (min-width: 420px) {
+  .bulk-cover:has(> img:not([hidden])) { grid-template-columns: 76px minmax(0,1fr); }
+}
+#print-labels { display: none; }
+@media print {
+  body:has(#print-labels) { background: white; }
+  body:has(#print-labels) > :not(#print-labels) { display: none !important; }
+  #print-labels { display: block; color: black; background: white; }
+  .qr-label { display: inline-flex; width: 31mm; flex-direction: column; align-items: center;
+    margin: 1mm; padding: 1mm; border: .15mm solid #888; break-inside: avoid; vertical-align: top;
+    font: 9pt monospace; }
+  .qr-label svg { width: 25mm; height: 25mm; }
+}

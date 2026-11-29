@@ -1,7 +1,8 @@
-import {readBatch, writeBatch, removeBatch} from './batch-store.js?v=8';
-import {API_ORIGIN, SIGNIN_CLIENT} from './config.js?v=8';
-import {aiCoverImage, barcode, coverImage, recognize} from './capture.js?v=8';
-import {locale, normalizeLanguage, translate} from './locale.js?v=8';
+import qrcode from './vendor/qrcode-generator.js?v=9';
+import {readBatch, writeBatch, removeBatch} from './batch-store.js?v=9';
+import {API_ORIGIN, SIGNIN_CLIENT} from './config.js?v=9';
+import {aiCoverImage, barcode, coverImage, recognize} from './capture.js?v=9';
+import {locale, normalizeLanguage, translate} from './locale.js?v=9';
 
 const requestedLanguage = new URLSearchParams(location.search).get('lang');
 let savedLanguage;
@@ -316,7 +317,7 @@ function circulation(isReturn) {
   return heading(label,isReturn?t('Find the current loan and record the return.'):t('Find an available copy and record its next loan.'))+
     '<div class="panel"><form id="copy-search" class="filters"><label>'+(isReturn?t('Copy code'):t('Title, author or copy code'))+
     '<input name="q" required placeholder="'+(isReturn?'B0001':t('Search the collection'))+'" maxlength="'+(isReturn?'24':'240')+'" autocapitalize="'+(isReturn?'characters':'none')+'"></label>'+
-    captureLabel(t('Photograph a barcode'),'barcode')+'<button class="primary">'+t(isReturn?'Find loan':'Find copy')+'</button>'+formStatus+'</form><div id="circulation-results"></div></div>';
+    captureLabel(t('Photograph a QR code or barcode'),'barcode')+'<button class="primary">'+t(isReturn?'Find loan':'Find copy')+'</button>'+formStatus+'</form><div id="circulation-results"></div></div>';
 }
 
 async function navigate() {
@@ -461,6 +462,7 @@ function closeBatch() {
   const current = batchSession;
   if (!current) return;
   current.active = false;
+  current.previewObserver?.disconnect();
   current.ai?.abort();
   Promise.resolve(current.pending).catch(() => {}).finally(() => current.release?.());
   batchSession = undefined;
@@ -482,7 +484,7 @@ function batchCoverPicker(current) {
   const aiAction = staff.cover_ai ? '<button class="secondary" value="ai">'+t('Identify whole batch with AI')+'</button>'+
     '<small>'+t('Batch AI sends the selected cover photos to Cloudflare.')+'</small>' : '';
   showDialog(t('Batch upload'),'<form id="batch-cover-form" class="stack">'+
-    '<p>'+t('Select several cover photos. Review and save each book separately.')+'</p>'+
+    '<p>'+t('Select several cover photos, then review and approve the books you want to save.')+'</p>'+
     '<label>'+t('Cover photos')+'<input type="file" accept="image/*" multiple required></label>'+
     formStatus+'<div class="actions"><button class="primary">'+t('Start review')+'</button>'+aiAction+'</div></form>');
   bindForm('#batch-cover-form',async (_fields,form,event) => {
@@ -511,10 +513,31 @@ async function discardBatch(current) {
   closeBatch();
 }
 
+function remainingBatchItems(batch) {
+  return batch.items.slice(batch.index).filter(item => !item.code);
+}
+
+async function finishBatchItem(current,item,code) {
+  const batch = current.draft;
+  const previousIndex = batch.index;
+  if (code) { item.code = code; batch.saved++; }
+  else { batch.index++; batch.skipped++; }
+  while (batch.items[batch.index]?.code) batch.index++;
+  try { await persistBatch(current); }
+  catch (error) {
+    batch.index = previousIndex;
+    if (code) { delete item.code; batch.saved--; }
+    else batch.skipped--;
+    throw error;
+  }
+}
+
 function reviewCoverBatch(current) {
+  current.previewObserver?.disconnect();
   const batch = current.draft;
   if (batch.index < batch.items.length) {
-    bookEditor(undefined,current);
+    if (current.singleReview) bookEditor(undefined,current);
+    else bulkReview(current);
     return;
   }
   current.ai?.abort();
@@ -522,14 +545,14 @@ function reviewCoverBatch(current) {
   current.pending.then(() => { if (current.active) setBatchAvailable(false); }).catch(error => report(error));
   showDialog(t('Batch complete'),'<div class="stack"><p>'+t('{saved} saved · {skipped} skipped',{
     saved:number(batch.saved),skipped:number(batch.skipped)
-  })+'</p>'+button(t('Done'),'close','primary')+'</div>');
+  })+'</p><div class="actions">'+batchPrintButton(batch)+button(t('Done'),'close','primary')+'</div></div>');
 }
 
 function updateBatchAi(current) {
   if (!current.form?.isConnected) return;
   const progress = $('[data-batch-progress]',current.form);
   if (!progress) return;
-  const pending = current.draft.items.slice(current.draft.index);
+  const pending = remainingBatchItems(current.draft);
   const ready = pending.filter(item => item.suggestion).length;
   const failed = pending.filter(item => item.aiFailed).length;
   progress.textContent = t('{ready} ready · {failed} need review · {total} remaining',{
@@ -559,7 +582,7 @@ async function runBatchAi(current) {
     await persistBatch(current);
     for (const [index,item] of current.draft.items.entries()) {
       if (controller.signal.aborted || !current.active || document.hidden || !navigator.onLine) break;
-      if (index < current.draft.index || !item.file || item.suggestion || item.aiFailed || recognizingCovers.has(item)) continue;
+      if (index < current.draft.index || item.code || !item.file || item.suggestion || item.aiFailed || recognizingCovers.has(item)) continue;
       const file = item.file;
       recognizingCovers.add(item);
       try {
@@ -567,9 +590,9 @@ async function runBatchAi(current) {
         if (!image) {
           item.aiFailed = true;
         } else {
-          if (controller.signal.aborted || index < current.draft.index || item.file !== file) continue;
+          if (controller.signal.aborted || index < current.draft.index || item.code || item.file !== file) continue;
           const suggestion = await api('/cover-ai',{method:'POST',data:{image},signal:controller.signal});
-          if (controller.signal.aborted || index < current.draft.index || item.file !== file) continue;
+          if (controller.signal.aborted || index < current.draft.index || item.code || item.file !== file) continue;
           if (Object.values(suggestion).some(Boolean)) item.suggestion = suggestion;
           else item.aiFailed = true;
         }
@@ -595,13 +618,220 @@ async function runBatchAi(current) {
   }
 }
 
+function batchAiPanel() {
+  if (!staff.cover_ai) return '';
+  return '<div class="stack"><p data-batch-progress role="status"></p>'+button('','batch-ai')+
+    '<small>'+t('Batch AI sends the selected cover photos to Cloudflare.')+'</small></div>';
+}
+
+function batchCodes(batch) {
+  return batch.items.flatMap(item => item.code ? [item.code] : []);
+}
+
+function batchPrintButton(batch) {
+  return batchCodes(batch).length ? button(t('Print saved QR labels'),'print-batch') : '';
+}
+
+function printLabels(codes) {
+  const labels = [...new Set(codes)].filter(code => /^B[0-9]{4,}$/.test(code));
+  if (!labels.length) return;
+  let sheet = $('#print-labels');
+  if (!sheet) {
+    sheet = document.createElement('div');
+    sheet.id = 'print-labels';
+    document.body.append(sheet);
+  }
+  sheet.innerHTML = labels.map(code => {
+    const qr = qrcode(0,'M');
+    qr.addData(code,'Alphanumeric');
+    qr.make();
+    return '<div class="qr-label">'+qr.createSvgTag(4,16)+'<strong>'+code+'</strong></div>';
+  }).join('');
+  window.addEventListener('afterprint',() => sheet.remove(),{once:true});
+  window.print();
+}
+
+function showCopySaved(code) {
+  refresh();
+  showDialog(t('Book copy saved'),'<div class="stack"><p>'+html(t('Copy {code} catalogued.',{code}))+
+    '</p><div class="actions">'+button(t('Print QR label'),'print-qr:'+code,'primary')+
+    button(t('Done'),'close')+'</div></div>');
+}
+
+function bulkReview(current) {
+  const batch = current.draft;
+  const items = remainingBatchItems(batch);
+  const ready = item => Boolean(item.fields.title?.trim() && item.fields.author?.trim());
+  const duplicateOptions = item => !item.duplicates ? '' :
+    '<label>'+t('Possible duplicate')+'<select data-duplicate><option value="">'+t('Choose how to save')+
+    '</option>'+item.duplicates.filter(match => !match.archived_at).map(match =>
+      '<option value="'+Number(match.id)+'"'+(String(match.id)===item.duplicateChoice?' selected':'')+'>'+
+      html(t('Add a copy to {title}',{title:match.title+' · '+match.author}))+'</option>').join('')+
+    '<option value="distinct"'+(item.duplicateChoice==='distinct'?' selected':'')+'>'+
+    t('Save as separate title')+'</option></select></label>';
+  showDialog(t('Review batch'),'<form id="bulk-review" class="stack" novalidate>'+batchAiPanel()+
+    '<div class="actions">'+button(t('Review one at a time'),'batch-individual')+batchPrintButton(batch)+
+    button(t('Discard batch'),'bulk-discard','text-button')+'</div>'+
+    '<div class="actions">'+button(t('Approve all ready'),'approve-ready')+
+    '<button type="submit" class="primary">'+t('Save approved')+'</button></div>'+
+    '<p data-bulk-status role="status"></p>'+formStatus+
+    items.map((item,index) => '<fieldset class="panel stack" data-bulk-row><legend>'+
+      html(item.file?.name || item.name || t('Cover {current} of {total}',{current:number(index+1),total:number(items.length)}))+
+      '</legend><div class="bulk-cover"><img class="detail-cover" alt="'+t('Cover preview')+'" hidden><div class="stack">'+
+      fieldInput('Title','title',item.fields.title,240,true)+fieldInput('Author','author',item.fields.author,240,true)+
+      fieldInput('Publisher','publisher',item.fields.publisher,240)+copyInputs(item.fields)+'</div></div>'+
+      '<div data-duplicate-options>'+duplicateOptions(item)+'</div>'+
+      '<label class="check"><input type="checkbox" data-approve'+(item.approved?' checked':'')+'> '+t('Approve for saving')+
+      '</label><p class="notice error" data-bulk-error hidden></p></fieldset>').join('')+'</form>');
+
+  const form = $('#bulk-review');
+  const rows = [...form.querySelectorAll('[data-bulk-row]')];
+  const previews = new Map();
+  const observer = new IntersectionObserver(entries => {
+    for (const {target,isIntersecting} of entries) {
+      if (!isIntersecting) continue;
+      observer.unobserve(target);
+      const preview = $('img',target);
+      coverImage(previews.get(target)).then(image => {
+        if (!preview.isConnected) return;
+        preview.src = image;
+        preview.hidden = false;
+      }).catch(() => {});
+      previews.delete(target);
+    }
+  },{root:dialog,rootMargin:'200px'});
+  current.previewObserver = observer;
+  const selected = () => items.filter(item => item.approved && ready(item) && (!item.duplicates || item.duplicateChoice));
+  const saveButton = $('button[type=submit]',form);
+  const sync = () => {
+    const count = selected().length;
+    $('[data-bulk-status]',form).textContent = t('{count} approved to save',{count:number(count)});
+    saveButton.disabled = !count;
+  };
+  const checkpoint = () => persistBatch(current).catch(error => report(error,form));
+  current.form = form;
+  current.updateRecognition = undefined;
+  current.applySuggestion = item => {
+    const row = rows[items.indexOf(item)];
+    if (!row?.isConnected || !item.suggestion || item.appliedSuggestion || item.code) return;
+    for (const key of ['title','author','publisher']) {
+      if (item.edited?.[key] || item.fields[key]?.trim() || !item.suggestion[key]) continue;
+      item.fields[key] = $('[name='+key+']',row).value = item.suggestion[key];
+    }
+    item.appliedSuggestion = true;
+    sync();
+    checkpoint();
+  };
+  for (const [index,item] of items.entries()) {
+    const row = rows[index];
+    if (item.file) {
+      previews.set(row,item.file);
+      current.previewObserver.observe(row);
+    }
+    row.addEventListener('input',event => {
+      const input = event.target;
+      if (input.name) {
+        if (['title','author','publisher'].includes(input.name)) (item.edited ||= {})[input.name] = true;
+        if (['title','author'].includes(input.name) && item.duplicates) {
+          delete item.duplicates;
+          delete item.duplicateChoice;
+          $('[data-duplicate-options]',row).replaceChildren();
+        }
+        item.fields[input.name] = input.value;
+      }
+      if (input.matches('[data-approve]')) item.approved = input.checked;
+      if (input.matches('[data-duplicate]')) item.duplicateChoice = input.value;
+      sync();
+      checkpoint();
+    });
+    current.applySuggestion(item);
+  }
+  $('[data-action=approve-ready]',form).onclick = () => {
+    for (const [index,item] of items.entries()) {
+      if (ready(item) && (!item.duplicates || item.duplicateChoice)) {
+        item.approved = $('[data-approve]',rows[index]).checked = true;
+      }
+    }
+    sync();
+    checkpoint();
+  };
+  $('[data-action=batch-individual]',form).onclick = () => {
+    if (busy || current.removing) return;
+    current.singleReview = true;
+    reviewCoverBatch(current);
+  };
+  $('[data-action=bulk-discard]',form).onclick = () => {
+    if (busy || !window.confirm(t('Discard the unfinished batch on this device?'))) return;
+    discardBatch(current).catch(error => report(error,form));
+  };
+  const run = $('[data-action=batch-ai]',form);
+  if (run) run.onclick = () => runBatchAi(current);
+  sync();
+  updateBatchAi(current);
+  bindForm('#bulk-review',async () => {
+    if (!current.active || current.removing) return;
+    current.ai?.abort();
+    form.inert = true;
+    let saved = 0;
+    let hadDuplicate = false;
+    const errors = new Map();
+    try {
+      await persistBatch(current);
+      for (const item of selected()) {
+        if (!current.active) break;
+        const choice = item.duplicateChoice;
+        const fields = {...item.fields,condition:item.fields.condition || 'Good',save_key:item.key};
+        if (choice === 'distinct') fields.confirm_distinct = true;
+        else if (choice) fields.existing_id = Number(choice);
+        try {
+          fields.cover_image = item.file ? await coverImage(item.file) : null;
+          if (!current.active) break;
+          const result = await api('/books',{method:'POST',data:fields});
+          if (result.duplicates) {
+            item.duplicates = result.duplicates;
+            delete item.duplicateChoice;
+            hadDuplicate = true;
+            await persistBatch(current);
+          } else {
+            if (!/^B[0-9]{4,}$/.test(result.internal_code || '')) throw new Error(t('The server did not confirm the copy code.'));
+            await finishBatchItem(current,item,result.internal_code);
+            saved++;
+          }
+        } catch (error) {
+          errors.set(item,error.message);
+          if (!error.status || error.status >= 500 || error.status === 429) break;
+        }
+      }
+    } finally {
+      form.inert = false;
+      if (saved) refresh();
+    }
+    if (!current.active || !form.isConnected) return;
+    reviewCoverBatch(current);
+    const next = $('#bulk-review');
+    if (next && errors.size) {
+      remainingBatchItems(batch).forEach((item,index) => {
+        if (!errors.has(item)) return;
+        const output = next.querySelectorAll('[data-bulk-error]')[index];
+        output.hidden = false;
+        output.textContent = errors.get(item);
+      });
+    }
+    if (saved || hadDuplicate) {
+      const message = [saved ? t('{count} copies saved',{count:number(saved)}) : '',
+        hadDuplicate ? t('Choose how to save the possible duplicates, then try again.') : ''].filter(Boolean).join(' ');
+      if (next) $('[data-bulk-status]',next).prepend(message+' ');
+      showToast(message);
+    }
+  });
+}
+
 function bookEditor(book,current) {
   const batch = current?.draft;
   const item = batch?.items[batch.index];
   const draft = item?.fields || book;
-  const progressPanel = current && staff.cover_ai ? '<div class="stack"><p data-batch-progress role="status"></p>'+
-    button('','batch-ai')+
-    '<small>'+t('Batch AI sends the selected cover photos to Cloudflare.')+'</small></div>' : '';
+  const progressPanel = current ? '<div class="actions">'+button(t('Back to bulk review'),'batch-grid')+
+    batchPrintButton(batch)+'</div>'+batchAiPanel() : '';
   const edit = Boolean(book);
   let cover = undefined;
   const batchProgress = batch ? '<p class="notice">'+html(t('Cover {current} of {total}',{
@@ -698,15 +928,17 @@ function bookEditor(book,current) {
     if (item.suggestion && !item.appliedSuggestion) applySuggestion(item.suggestion,true);
     const run = $('[data-action=batch-ai]',form);
     if (run) run.onclick = () => runBatchAi(current);
+    $('[data-action=batch-grid]',form).onclick = () => {
+      if (busy || current.manualAi) return;
+      current.singleReview = false;
+      reviewCoverBatch(current);
+    };
     updateBatchAi(current);
     $('[data-action=batch-skip]',form).onclick = async () => {
       if (busy || !current.active || current.removing) return;
       busy++;
       try {
-        batch.skipped++;
-        batch.index++;
-        try { await persistBatch(current); }
-        catch (error) { batch.skipped--; batch.index--; throw error; }
+        await finishBatchItem(current,item);
         if (current.active && form.isConnected) reviewCoverBatch(current);
       } catch (error) { report(error,form); }
       finally { busy--; }
@@ -852,14 +1084,13 @@ function bookEditor(book,current) {
     }
     const message = edit?t('Title updated.'):t('Copy {code} catalogued.',{code:result.internal_code});
     if (batch) {
-      batch.saved++;
-      batch.index++;
-      try { await persistBatch(current); }
-      catch (error) { batch.saved--; batch.index--; throw error; }
+      await finishBatchItem(current,item,result.internal_code);
       showToast(message);
       refresh();
       if (current.active && dialog.open && form.isConnected) reviewCoverBatch(current);
-    } else changed(message);
+    } else if (edit) changed(message);
+    else if (dialog.open && form.isConnected) showCopySaved(result.internal_code);
+    else refresh();
   }
   bindForm('#book-form',fields => save(fields));
 }
@@ -870,8 +1101,9 @@ async function bookDetails(bookId) {
   if (context !== generation) return;
   const records = book.copies.map(copy => '<div class="record"><div class="row"><div><h3>'+html(copy.internal_code)+'</h3><small>'+copyDescription(copy)+'</small></div>'+
     badge(copy.status==='available'?t('Available'):t('Borrowed'),copy.status==='borrowed'?'warn':'')+'</div>'+
-    (book.archived_at?'':'<div class="actions">'+button(t('Edit copy'),'copy-edit:'+copy.internal_code)+
-      button(copy.status==='available'?t('Check out'):t('Return'),'circulate:'+copy.internal_code+':'+copy.status)+'</div>')+'</div>').join('');
+    '<div class="actions">'+button(t('Print QR label'),'print-qr:'+copy.internal_code)+
+    (book.archived_at?'':button(t('Edit copy'),'copy-edit:'+copy.internal_code)+
+      button(copy.status==='available'?t('Check out'):t('Return'),'circulate:'+copy.internal_code+':'+copy.status))+'</div></div>').join('');
   showDialog(book.title,'<div class="stack"><p>'+html(book.author)+(book.publisher?' · '+html(book.publisher):'')+'</p>'+
     (book.cover_image?'<img class="detail-cover" src="'+html(book.cover_image)+'" alt="'+html(t('Cover of {title}',{title:book.title}))+'">':'')+
     (book.description?'<p>'+html(book.description)+'</p>':'')+
@@ -888,7 +1120,9 @@ function copyEditor(bookId,copy) {
   bindForm('#copy-form',async data => {
     const result = copy ? await api('/copies/'+copy.internal_code,{method:'PUT',data}) :
       await api('/books',{method:'POST',data:{...data,existing_id:bookId}});
-    changed(copy?t('Copy updated.'):t('Copy {code} catalogued.',{code:result.internal_code}));
+    if (copy) changed(t('Copy updated.'));
+    else if (dialog.open && $('#copy-form')) showCopySaved(result.internal_code);
+    else refresh();
   });
 }
 
@@ -1021,6 +1255,8 @@ async function action(event) {
   try {
     if (action === 'close') { closeBatch(); dialog.close(); }
     if (action === 'add') bookEditor();
+    if (action === 'print-qr') printLabels([value]);
+    if (action === 'print-batch' && batchSession?.draft) printLabels(batchCodes(batchSession.draft));
     if (action === 'batch-add') await openBatch();
     if (action === 'book') await bookDetails(value);
     if (action === 'copy-add') copyEditor(value);
