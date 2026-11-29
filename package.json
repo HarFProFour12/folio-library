@@ -17,6 +17,7 @@
     "@tesseract.js-data/eng": "1.0.0",
     "@zxing/browser": "0.1.5",
     "pg": "^8.16.3",
+    "qrcode-generator": "2.0.4",
     "tesseract.js": "6.0.1"
   }
 }
