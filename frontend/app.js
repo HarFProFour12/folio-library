@@ -1,8 +1,8 @@
-import qrcode from './vendor/qrcode-generator.js?v=9';
-import {readBatch, writeBatch, removeBatch} from './batch-store.js?v=9';
-import {API_ORIGIN, SIGNIN_CLIENT} from './config.js?v=9';
-import {aiCoverImage, barcode, coverImage, recognize} from './capture.js?v=9';
-import {locale, normalizeLanguage, translate} from './locale.js?v=9';
+import qrcode from './vendor/qrcode-generator.js?v=10';
+import {readBatch, writeBatch, removeBatch} from './batch-store.js?v=10';
+import {API_ORIGIN, SIGNIN_CLIENT} from './config.js?v=10';
+import {aiCoverImage, barcode, coverImage, profileImage, recognize} from './capture.js?v=10';
+import {locale, normalizeLanguage, translate} from './locale.js?v=10';
 
 const requestedLanguage = new URLSearchParams(location.search).get('lang');
 let savedLanguage;
@@ -226,15 +226,98 @@ function startWorkspace(profile) {
   staff = profile;
   $('#signin').hidden = true;
   $('#shell').hidden = false;
-  $('#username').textContent = staff.username;
-  $('#staff-initial').textContent = staff.username[0].toUpperCase();
-  $('#role').textContent = staff.role === 'admin' ? t('Administrator') : t('Librarian');
+  showProfile(profile);
   $('#date-label').textContent = new Intl.DateTimeFormat(locale(language),{weekday:'long',month:'long',day:'numeric',year:'numeric'}).format(new Date());
   $('#nav').innerHTML = pages.filter(([key]) => key !== 'staff' || staff.role === 'admin')
     .map(([key,label,glyph]) => '<a href="#'+key+'" data-page="'+key+'">'+icon(glyph)+html(label)+'</a>').join('');
   navigate();
   checkBatch();
 }
+
+function showProfile(profile) {
+  staff = profile;
+  $('#account').hidden = !Object.hasOwn(profile,'profile_image');
+  $('#username').textContent = profile.username;
+  $('#staff-initial').textContent = profile.username[0].toUpperCase();
+  const avatar = $('#staff-picture');
+  avatar.hidden = !profile.profile_image;
+  if (profile.profile_image) avatar.src = profile.profile_image;
+  else avatar.removeAttribute('src');
+  $('#role').textContent = profile.role === 'admin' ? t('Administrator') : t('Librarian');
+}
+
+function accountSettings() {
+  const profile = staff;
+  showDialog(t('Account settings'),'<div class="stack"><form id="account-form" class="stack">'+
+    fieldInput('Username','username',profile.username,40,true)+
+    '<p class="muted">'+t('Use 3–40 letters, digits, dots, hyphens or underscores.')+'</p>'+
+    '<label>'+t('Profile picture')+'<input type="file" accept="image/*"></label>'+
+    '<img id="account-picture" class="account-picture" alt="'+html(t('Profile picture'))+'" hidden>'+
+    button(t('Remove profile picture'),'remove-picture','text-button')+formStatus+
+    '<button type="submit" class="primary">'+t('Save profile')+'</button></form>'+
+    '<div class="actions">'+button(t('Change password'),'password-settings')+'</div></div>');
+  const form = $('#account-form');
+  const preview = $('#account-picture',form);
+  const input = $('input[type=file]',form);
+  const remove = $('[data-action=remove-picture]',form);
+  const save = $('button[type=submit]',form);
+  let image;
+  let revision = 0;
+  function setPicture(value) {
+    preview.hidden = !value;
+    remove.hidden = !value;
+    if (value) preview.src = value;
+    else preview.removeAttribute('src');
+  }
+  setPicture(profile.profile_image);
+  input.onchange = async () => {
+    if (!input.files[0]) return;
+    const selected = ++revision;
+    save.disabled = true;
+    $('.form-status',form).hidden = true;
+    try {
+      const next = await profileImage(input.files[0]);
+      if (selected !== revision || !form.isConnected) return;
+      image = next;
+      setPicture(image);
+    } catch (error) {
+      if (selected === revision && form.isConnected) report(error,form);
+    } finally {
+      if (selected === revision) save.disabled = false;
+    }
+  };
+  remove.onclick = () => {
+    revision++;
+    image = null;
+    input.value = '';
+    save.disabled = false;
+    setPicture(null);
+  };
+  bindForm('#account-form',async ({username}) => {
+    const updated = await api('/me',{method:'PUT',data:{username,profile_image:image}});
+    if (staff?.id !== profile.id) return;
+    showProfile(updated);
+    if (dialog.open && form.isConnected) dialog.close();
+    showToast(t('Profile saved.'));
+    refresh();
+  });
+}
+
+async function openPasswordSettings(control) {
+  control.disabled = true;
+  try {
+    const {ticket} = await api('/me/password-link',{method:'POST',data:{}});
+    if (!control.isConnected || !staff) return;
+    const url = new URL('/password-settings',apiOrigin);
+    url.searchParams.set('lang',language);
+    url.searchParams.set('client',SIGNIN_CLIENT);
+    url.hash = new URLSearchParams({ticket});
+    location.assign(url);
+  } finally {
+    control.disabled = false;
+  }
+}
+
 async function init() {
   const grant = new URLSearchParams(location.hash.slice(1)).get('code');
   try {
@@ -1255,6 +1338,8 @@ async function action(event) {
   try {
     if (action === 'close') { closeBatch(); dialog.close(); }
     if (action === 'add') bookEditor();
+    if (action === 'account' && staff && !busy) accountSettings();
+    if (action === 'password-settings' && !busy) await openPasswordSettings(control);
     if (action === 'print-qr') printLabels([value]);
     if (action === 'print-batch' && batchSession?.draft) printLabels(batchCodes(batchSession.draft));
     if (action === 'batch-add') await openBatch();

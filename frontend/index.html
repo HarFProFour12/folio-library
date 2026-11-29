@@ -12,9 +12,9 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./assets/icon-180.png">
   <link rel="icon" href="./assets/icon-192.png">
-  <link rel="stylesheet" href="./styles.css?v=9">
+  <link rel="stylesheet" href="./styles.css?v=10">
   <title>Folio · Library Management</title>
-  <script type="module" src="./app.js?v=9"></script>
+  <script type="module" src="./app.js?v=10"></script>
 </head>
 <body>
   <a data-l10n class="skip" href="#main">Skip to content</a>
@@ -26,7 +26,7 @@
     <aside class="sidebar">
       <a class="brand" href="#dashboard"><img src="./assets/icon-192.png" alt="" width="38" height="38"><span>Folio<span class="brand-dot">.</span><small data-l10n>LIBRARY MANAGEMENT</small></span></a>
       <nav id="nav" aria-label="Main navigation"></nav>
-      <div class="sidebar-foot"><span id="staff-initial" class="avatar"></span><div><strong id="username"></strong><small id="role"></small></div><button id="logout" class="icon-button" aria-label="Sign out" title="Sign out"></button></div>
+      <div class="sidebar-foot"><button id="account" type="button" hidden data-action="account" aria-label="Account settings" title="Account settings"><span class="avatar" aria-hidden="true"><span id="staff-initial"></span><img id="staff-picture" alt="" hidden></span><span class="account-caption"><strong id="username"></strong><small id="role"></small></span></button><button id="logout" class="icon-button" aria-label="Sign out" title="Sign out"></button></div>
     </aside>
     <main id="main" tabindex="-1">
       <header class="topline"><a class="mobile-brand" href="#dashboard">Folio<span>.</span></a><span id="date-label"></span><span id="sync" role="status"></span><button class="secondary language-switch" type="button" data-language>Ελληνικά</button></header>

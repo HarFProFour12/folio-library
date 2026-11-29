@@ -1,5 +1,5 @@
-const CACHE = 'folio-shell-v9';
-const shell = ['./','./index.html','./styles.css?v=9','./app.js?v=9','./config.js?v=9','./capture.js?v=9','./locale.js?v=9','./batch-store.js?v=9','./vendor/qrcode-generator.js?v=9','./manifest.webmanifest',
+const CACHE = 'folio-shell-v10';
+const shell = ['./','./index.html','./styles.css?v=10','./app.js?v=10','./config.js?v=10','./capture.js?v=10','./locale.js?v=10','./batch-store.js?v=10','./vendor/qrcode-generator.js?v=10','./manifest.webmanifest',
   './assets/icon-180.png','./assets/icon-192.png','./assets/icon-512.png'];
 const urls = new Set(shell.map(path => new URL(path,self.registration.scope).href));
 

@@ -59,7 +59,6 @@ svg { width: 22px; height: 22px; flex: none; vertical-align: middle; }
 #nav a[aria-current] { color: #fff8e5; background: #2d5146; }
 .sidebar-foot { position: absolute; top: max(.65rem,env(safe-area-inset-top)); right: .75rem; display: flex; align-items: center; gap: .55rem; color: var(--ink); }
 .sidebar-foot small { display: block; }
-.sidebar-foot > div,.avatar { display: none; }
 .sidebar-foot .icon-button { border-color: transparent; background: transparent; }
 #main { padding: max(.65rem,env(safe-area-inset-top)) 1rem calc(86px + env(safe-area-inset-bottom)); margin: 0 auto; max-width: 1460px; }
 .topline { min-height: 46px; display: flex; align-items: center; gap: .6rem; border-bottom: 1px solid var(--line); padding-right: 3rem; color: var(--muted); font-size: .82rem; margin-bottom: 1.25rem; }
@@ -154,10 +153,8 @@ dialog::backdrop { background: #0c231d91; }
   #nav { position: static; display: grid; padding: 0; gap: .35rem; }
   #nav a { font-size: .94rem; padding: .65rem .8rem; display: flex; align-items: center; gap: .7rem; }
   .sidebar-foot { position: static; margin-top: auto; color: white; }
-  .sidebar-foot > div { display: block; flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .sidebar-foot small,.sidebar-foot .icon-button { color: #cadbd0; }
   .sidebar-foot .icon-button:hover { background: #2d5146; }
-  .avatar { display: grid; place-items: center; width: 36px; height: 36px; flex: none; color: #294d40; background: #e6d2a6; border-radius: 50%; font-weight: 750; }
   #main { width: 100%; padding: 1.4rem clamp(1.3rem,3vw,3rem) 3rem; }
   .topline { padding: 0; }
   .topline #date-label { display: inline; }
@@ -187,4 +184,17 @@ dialog::backdrop { background: #0c231d91; }
     margin: 1mm; padding: 1mm; border: .15mm solid #888; break-inside: avoid; vertical-align: top;
     font: 9pt monospace; }
   .qr-label svg { width: 25mm; height: 25mm; }
+}
+
+#account { display: flex; align-items: center; gap: .55rem; min-width: 0; min-height: 44px;
+  padding: .2rem; background: transparent; border: 1px solid transparent; color: inherit; text-align: start; }
+#account:hover { border-color: currentColor; }
+#account .avatar { display: grid; position: relative; place-items: center; width: 34px; height: 34px;
+  flex: none; overflow: hidden; border-radius: 50%; background: #e6d2a6; color: #294d40; font-weight: 750; }
+#staff-picture { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.account-caption { display: none; }
+.account-picture { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; }
+@media (min-width: 820px) {
+  #account { flex: 1; }
+  .account-caption { display: block; min-width: 0; overflow-wrap: anywhere; }
 }
