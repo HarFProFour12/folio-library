@@ -1,6 +1,6 @@
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
-import {authenticate, changePassword, HttpError, login, readBody, route} from './api.js';
+import {authenticate, changePassword, HttpError, login, PASSWORD_MIN_LENGTH, readBody, route} from './api.js';
 import {digest, token, transaction} from './db.js';
 import {normalizeLanguage, translate} from '../frontend/locale.js';
 import {vendorAssets} from '../scripts/vendor-assets.js';
@@ -86,8 +86,8 @@ const server = createServer(async (req,res) => {
         <p>${t('You’ll stay signed in here. Other devices will need to sign in again.')}</p>
         <form class="stack" method="post" action="/password-settings" hidden>
           ${passwordField(t,'Current password','current_password','current-password')}
-          ${passwordField(t,'New password','new_password','new-password',12)}
-          ${passwordField(t,'Confirm new password','confirm_password','new-password',12)}
+          ${passwordField(t,'New password','new_password','new-password',PASSWORD_MIN_LENGTH)}
+          ${passwordField(t,'Confirm new password','confirm_password','new-password',PASSWORD_MIN_LENGTH)}
           <button class="primary">${t('Change password')}</button>
         </form><p role="status" id="password-status"></p><a class="secondary" href="${htmlEscape(back.href)}">${t('Back to Folio')}</a></main></body></html>`);
     }

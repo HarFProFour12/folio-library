@@ -1,6 +1,8 @@
 import {coverAiEnabled, identifyCover, isCoverPhoto, reserveCoverRequest} from './cover-ai.js';
 import {digest, hashPassword, query, token, transaction, usernamePattern, verifyPassword} from './db.js';
 
+export const PASSWORD_MIN_LENGTH = 9;
+
 export class HttpError extends Error {
   constructor(status, message) {
     super(message);
@@ -103,10 +105,10 @@ const passwordLinkQuery = `SELECT l.id,l.password_hash,s.token_hash FROM passwor
 
 export async function changePassword({ticket,current_password,new_password}={}) {
   if (typeof ticket !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(ticket)) invalid('Open Password settings again from Folio.');
-  if (typeof new_password !== 'string' || new_password.length < 12 || new_password.length > 128) {
-    invalid('Use a new password with 12–128 characters.');
+  if (typeof new_password !== 'string' || new_password.length < PASSWORD_MIN_LENGTH || new_password.length > 128) {
+    invalid('Use a new password with 9–128 characters.');
   }
-  if (typeof current_password !== 'string' || current_password.length < 12 || current_password.length > 128) {
+  if (typeof current_password !== 'string' || current_password.length < PASSWORD_MIN_LENGTH || current_password.length > 128) {
     invalid('Your current password is incorrect.');
   }
   if (current_password === new_password) invalid('Choose a password different from your current one.');
@@ -131,7 +133,7 @@ export async function changePassword({ticket,current_password,new_password}={}) 
 
 export async function login(username, password, ip, challenge, rememberDevice) {
   username = String(username ?? '').trim().toLowerCase();
-  if (!usernamePattern.test(username) || typeof password !== 'string' || password.length < 12 || password.length > 128) {
+  if (!usernamePattern.test(username) || typeof password !== 'string' || password.length < PASSWORD_MIN_LENGTH || password.length > 128) {
     fail(401,'Incorrect username or password.');
   }
   if (!await allowAttempts([digest('ip:'+ip),digest('user:'+username)],15)) {
