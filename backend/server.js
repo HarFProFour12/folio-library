@@ -18,7 +18,7 @@ const assets = new Map([
   ['/', ['index.html','text/html']], ['/index.html',['index.html','text/html']],
   ['/styles.css',['styles.css','text/css']], ['/app.js',['app.js','text/javascript']],
   ['/config.js',['config.js','text/javascript']], ['/signin.js',['signin.js','text/javascript']], ['/sw.js',['sw.js','text/javascript']],
-  ['/capture.js',['capture.js','text/javascript']], ['/locale.js',['locale.js','text/javascript']], ['/manifest.webmanifest',['manifest.webmanifest','application/manifest+json']],
+  ['/capture.js',['capture.js','text/javascript']], ['/batch-store.js',['batch-store.js','text/javascript']], ['/locale.js',['locale.js','text/javascript']], ['/manifest.webmanifest',['manifest.webmanifest','application/manifest+json']],
   ...[180,192,512].map(size => ['/assets/icon-'+size+'.png',['assets/icon-'+size+'.png','image/png']])
 ]);
 const csp = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";

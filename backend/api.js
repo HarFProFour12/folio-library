@@ -173,23 +173,35 @@ export async function route(req, path, params, user) {
     return {books,shelves:shelves.map(row => row.shelf_location)};
   }
   if (method === 'POST' && path === '/books') {
-    const copy = copyFields(data);
-    if (data.existing_id) {
-      return transaction(async db => {
-        const {rows:[book]} = await db.query('SELECT id FROM books WHERE id=$1 AND archived_at IS NULL FOR UPDATE',[id(data.existing_id)]);
-        if (!book) missing('Active title');
-        const {rows:[created]} = await db.query('INSERT INTO copies(book_id,shelf_location,condition) VALUES ($1,$2,$3) RETURNING internal_code',[book.id,...copy]);
-        return {id:book.id,...created};
-      });
+    const saveKey = data.save_key;
+    if (saveKey !== undefined && (typeof saveKey !== 'string' ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(saveKey))) {
+      invalid('Invalid batch save key.');
     }
-    const values = bookFields(data);
     return transaction(async db => {
-      await db.query("SELECT pg_advisory_xact_lock(hashtext(lower($1)),hashtext(lower($2)))",values.slice(0,2));
-      const {rows:matches} = await db.query('SELECT id,title,author,archived_at FROM books WHERE lower(title)=lower($1) AND lower(author)=lower($2) ORDER BY id',values.slice(0,2));
-      if (matches.length && data.confirm_distinct !== true) return {duplicates:matches};
-      const {rows:[book]} = await db.query(`INSERT INTO books(title,author,publisher,description,cover_image,created_by)
-        VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,[...values,user.id]);
+      if (saveKey) {
+        await db.query("SELECT pg_advisory_xact_lock(hashtextextended('batch-book:' || $1::text || ':' || $2::text,0))",[user.id,saveKey]);
+        const {rows:[previous]} = await db.query(
+          'SELECT book_id AS id,internal_code FROM batch_book_saves WHERE librarian_id=$1 AND save_key=$2',
+          [user.id,saveKey]
+        );
+        if (previous) return previous;
+      }
+      const copy = copyFields(data);
+      let book;
+      if (data.existing_id) {
+        ({rows:[book]} = await db.query('SELECT id FROM books WHERE id=$1 AND archived_at IS NULL FOR UPDATE',[id(data.existing_id)]));
+        if (!book) missing('Active title');
+      } else {
+        const values = bookFields(data);
+        await db.query("SELECT pg_advisory_xact_lock(hashtext(lower($1)),hashtext(lower($2)))",values.slice(0,2));
+        const {rows:matches} = await db.query('SELECT id,title,author,archived_at FROM books WHERE lower(title)=lower($1) AND lower(author)=lower($2) ORDER BY id',values.slice(0,2));
+        if (matches.length && data.confirm_distinct !== true) return {duplicates:matches};
+        ({rows:[book]} = await db.query(`INSERT INTO books(title,author,publisher,description,cover_image,created_by)
+          VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,[...values,user.id]));
+      }
       const {rows:[created]} = await db.query('INSERT INTO copies(book_id,shelf_location,condition) VALUES ($1,$2,$3) RETURNING internal_code',[book.id,...copy]);
+      if (saveKey) await db.query('INSERT INTO batch_book_saves VALUES ($1,$2,$3,$4)',[user.id,saveKey,book.id,created.internal_code]);
       return {...book,...created};
     });
   }
