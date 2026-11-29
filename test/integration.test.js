@@ -58,10 +58,12 @@ test('five accounts share a PostgreSQL catalogue and can only loan one copy once
   assert.equal((await call('/dashboard',null,'GET',null,{Origin:'https://untrusted.example'})).status,403);
   const adminSession = await signIn(admin,setup.trim().split(' ').at(-1),true);
   const sessions = [adminSession];
+  const credentials = [];
   for (let slot=1; slot<=4; slot++) {
     const username = 'staff'+slot+'-'+suffix;
     const {password} = await ok('/staff',adminSession,'POST',{username,role:'librarian'});
     sessions.push(await signIn(username,password));
+    credentials[slot] = {username,password};
   }
   assert.equal((await call('/staff',sessions[1])).status,403);
   assert.equal((await call('/staff',sessions[1],'POST',{username:'unauthorized',role:'admin'})).status,403);
@@ -118,4 +120,36 @@ test('five accounts share a PostgreSQL catalogue and can only loan one copy once
   assert.equal((await call('/me',sessions[1])).status,401);
   await ok('/logout',sessions[2],'POST',{});
   assert.equal((await call('/me',sessions[2])).status,401);
+  const account = credentials[3];
+  const session = sessions[3];
+  const otherDevice = await signIn(account.username,account.password,true);
+  const username = 'renamed-'+suffix;
+  const avatar = 'data:image/jpeg;base64,'+Buffer.from([255,216,255,224,255,217]).toString('base64');
+  assert.equal((await call('/me',session,'PUT',{username:admin})).status,409);
+  assert.equal((await call('/me',session,'PUT',{username,profile_image:'https://example.com/photo.jpg'})).status,400);
+  const updated = await ok('/me',session,'PUT',{username,profile_image:avatar,role:'admin',id:1});
+  assert.equal(updated.role,'librarian');
+  assert.equal(updated.username,username);
+  assert.equal(updated.profile_image,avatar);
+  assert.equal((await ok('/me',otherDevice)).profile_image,avatar);
+  assert.equal((await ok('/me',session,'PUT',{username})).profile_image,avatar);
+  assert.equal((await ok('/me',session,'PUT',{username,profile_image:null})).profile_image,null);
+
+  const changePage = await fetch(base+'/password-settings?lang=el');
+  assert.match(await changePage.text(),/Τρέχων κωδικός πρόσβασης/);
+  assert.match(changePage.headers.get('content-security-policy'),/frame-ancestors 'none'/);
+  const {ticket} = await ok('/me/password-link',session,'POST',{});
+  const newPassword = randomBytes(24).toString('base64url');
+  const change = (current_password, headers={}) => fetch(base+'/password-settings',{
+    method:'POST',headers:{'Content-Type':'application/json',...headers},
+    body:JSON.stringify({ticket,current_password,new_password:newPassword})
+  });
+  assert.equal((await change(account.password,{Origin:'https://untrusted.example'})).status,403);
+  assert.equal((await change('incorrect password')).status,400);
+  assert.equal((await change(account.password)).status,200);
+  assert.equal((await change(account.password)).status,400);
+  assert.equal((await ok('/me',session)).username,username);
+  assert.equal((await call('/me',otherDevice)).status,401);
+  await signIn(username,newPassword);
+
 });
