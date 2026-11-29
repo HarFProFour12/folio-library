@@ -19,7 +19,7 @@ const greek = {
   'You’ll stay signed in here. Other devices will need to sign in again.': 'Θα παραμείνετε συνδεδεμένοι εδώ. Στις άλλες συσκευές θα χρειαστεί νέα σύνδεση.',
   'Open Password settings again from Folio.': 'Ανοίξτε ξανά τις ρυθμίσεις κωδικού από το Folio.',
   'Open the password settings page first.': 'Ανοίξτε πρώτα τη σελίδα ρυθμίσεων κωδικού.',
-  'Use a new password with 12–128 characters.': 'Χρησιμοποιήστε νέο κωδικό με 12–128 χαρακτήρες.',
+  'Use a new password with 9–128 characters.': 'Χρησιμοποιήστε νέο κωδικό με 9–128 χαρακτήρες.',
   'Your current password is incorrect.': 'Ο τρέχων κωδικός σας είναι λανθασμένος.',
   'Choose a password different from your current one.': 'Επιλέξτε κωδικό διαφορετικό από τον τρέχοντα.',
   'Too many password attempts. Try again in 15 minutes.': 'Πολλές προσπάθειες εισαγωγής κωδικού. Δοκιμάστε ξανά σε 15 λεπτά.',
