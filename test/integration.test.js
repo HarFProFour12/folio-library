@@ -98,6 +98,8 @@ test('five accounts share a PostgreSQL catalogue and can only loan one copy once
   const winner = results.findIndex(result => result.status===200);
   const {id:loan} = await results[winner].json();
   assert.equal((await call('/books/'+book.id+'/archive',adminSession,'POST',{})).status,409);
+  assert.equal((await call('/books/'+book.id,adminSession,'DELETE')).status,409);
+  assert.equal((await call('/books/'+book.id,sessions[4],'DELETE')).status,403);
   const current = await ok('/copies/'+copy.internal_code,sessions[(winner+1)%5]);
   assert.equal(current.borrower_name,data.borrower_name);
   assert.equal(current.status,'borrowed');
@@ -115,6 +117,12 @@ test('five accounts share a PostgreSQL catalogue and can only loan one copy once
   const csv = await (await call('/export/inventory',sessions[2])).text();
   assert.ok(csv.includes('"\'=Folio '+suffix+'"'));
   assert.ok((await (await call('/export/loans',adminSession)).text()).includes(data.borrower_name));
+  await ok('/books/'+book.id+'/archive',adminSession,'POST',{});
+  await ok('/books/'+book.id,adminSession,'DELETE');
+  assert.equal((await call('/books/'+book.id,adminSession)).status,404);
+  assert.equal((await call('/copies/'+book.internal_code,adminSession)).status,404);
+  assert.equal((await ok('/loans?q='+encodeURIComponent(data.borrower_name),adminSession)).loans.length,0);
+  assert.equal((await call('/books',sessions[2],'POST',{...record,save_key})).status,410);
   const person = (await ok('/me',sessions[1])).id;
   await ok('/staff/'+person,adminSession,'PUT',{action:'disable'});
   assert.equal((await call('/me',sessions[1])).status,401);
