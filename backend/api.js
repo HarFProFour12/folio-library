@@ -81,7 +81,7 @@ async function allowAttempts(keys,limit) {
 
 async function accountProfile(db,userId) {
   const {rows:[profile]} = await db.query('SELECT id,username,role,profile_image FROM librarians WHERE id=$1',[userId]);
-  return {...profile,cover_ai:coverAiEnabled()};
+  return {...profile,cover_ai:coverAiEnabled(),can_delete_titles:profile.role==='admin'};
 }
 
 async function passwordLink(user) {
@@ -264,7 +264,10 @@ export async function route(req, path, params, user) {
           'SELECT book_id AS id,internal_code FROM batch_book_saves WHERE librarian_id=$1 AND save_key=$2',
           [user.id,saveKey]
         );
-        if (previous) return previous;
+        if (previous) {
+          if (!previous.id || !previous.internal_code) fail(410,'This batch copy was permanently deleted. Skip it to continue.');
+          return previous;
+        }
       }
       const copy = copyFields(data);
       let book;
@@ -293,6 +296,21 @@ export async function route(req, path, params, user) {
       if (!book) missing('Title');
       const {rows:copies} = await query('SELECT * FROM copies WHERE book_id=$1 ORDER BY id',[bookId]);
       return {...book,copies};
+    }
+    if (method === 'DELETE' && !bookMatch[2]) {
+      if (user.role !== 'admin') fail(403,'Administrator access is required.');
+      return transaction(async db => {
+        const {rowCount} = await db.query('SELECT id FROM books WHERE id=$1 FOR UPDATE',[bookId]);
+        if (!rowCount) missing('Title');
+        if ((await db.query(`SELECT 1 FROM loans l JOIN copies c ON c.id=l.copy_id
+          WHERE c.book_id=$1 AND l.return_date IS NULL LIMIT 1`,[bookId])).rowCount) {
+          conflict('Return all borrowed copies before deleting this title.');
+        }
+        await db.query('DELETE FROM loans USING copies WHERE loans.copy_id=copies.id AND copies.book_id=$1',[bookId]);
+        await db.query('DELETE FROM copies WHERE book_id=$1',[bookId]);
+        await db.query('DELETE FROM books WHERE id=$1',[bookId]);
+        return {};
+      });
     }
     if (method === 'PUT' && !bookMatch[2]) {
       const values = bookFields(data);

@@ -25,6 +25,19 @@ const csp = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 's
 const codePattern = /^[A-Za-z0-9_-]{43}$/;
 const challengePattern = /^[a-f0-9]{64}$/;
 const htmlEscape = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+function passwordField(t,label,name,autocomplete,minLength=0) {
+  const id = 'field-'+name;
+  return `<div class="password-field"><label id="${id}-label" for="${id}">${t(label)}</label>
+    <input id="${id}" required autocomplete="${autocomplete}" type="password" name="${name}"
+      maxlength="128"${minLength ? ' minlength="'+minLength+'"' : ''} spellcheck="false" autocapitalize="none">
+    <button class="icon-button" type="button" hidden aria-controls="${id}" aria-describedby="${id}-label"
+      aria-label="${t('Show password')}" title="${t('Show password')}" data-show="${t('Show password')}" data-hide="${t('Hide password')}">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/>
+        <path class="password-eye-slash" d="M3 3l18 18" hidden/>
+      </svg>
+    </button></div>`;
+}
 function signIn(res, challenge, client, language, status = 200, message = '', rememberDevice = false) {
   const t = message => htmlEscape(translate(language,message));
   const alternate = language === 'el' ? 'en' : 'el';
@@ -34,21 +47,13 @@ function signIn(res, challenge, client, language, status = 200, message = '', re
   const destination = client === 'standalone' ? standalone : app;
   res.writeHead(status, {'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':csp+' '+destination.origin});
   res.end(`<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#153d32"><title>${t('Staff sign-in')} · Folio</title><link rel="stylesheet" href="/styles.css"><link rel="icon" href="/assets/icon-192.png"><script defer src="/signin.js"></script></head>
+    <meta name="theme-color" content="#153d32"><title>${t('Staff sign-in')} · Folio</title><link rel="stylesheet" href="/styles.css"><link rel="icon" href="/assets/icon-192.png"><script defer src="/signin.js?v=11"></script></head>
     <body class="auth"><main class="auth-card"><img src="/assets/icon-192.png" width="64" height="64" alt=""><h1>${t('Staff sign-in')}</h1>
     <p>${t('Sign in with your library staff account.')}</p>
     ${message ? '<p role="alert" class="notice error">'+t(message)+'</p>' : ''}
     <form class="stack" method="post" action="/signin"><input type="hidden" name="challenge" value="${challenge}"><input type="hidden" name="client" value="${client}"><input type="hidden" name="lang" value="${language}">
     <label>${t('Username')}<input required autocomplete="username" name="username" maxlength="40" autocapitalize="none"></label>
-    <div class="password-field"><label for="staff-password">${t('Password')}</label>
-    <input id="staff-password" required autocomplete="current-password" type="password" name="password" maxlength="128" spellcheck="false" autocapitalize="none">
-    <button id="password-visibility" class="icon-button" type="button" hidden aria-controls="staff-password"
-      aria-label="${t('Show password')}" title="${t('Show password')}" data-show="${t('Show password')}" data-hide="${t('Hide password')}">
-      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/>
-        <path class="password-eye-slash" d="M3 3l18 18" hidden/>
-      </svg>
-    </button></div>
+    ${passwordField(t,'Password','password','current-password')}
     <label class="check"><input type="checkbox" name="remember_device" value="1"${rememberDevice ? ' checked' : ''}> ${t('Keep me signed in on this device')}</label>
     <button class="primary">${t('Sign in')}</button></form><div class="actions"><a class="text-button" href="${htmlEscape(back.href)}">${t('Back to Folio')}</a>
     <a class="secondary" href="${htmlEscape(languageLink)}" lang="${alternate}">${alternate === 'el' ? 'Ελληνικά' : 'English'}</a></div></main></body></html>`);
@@ -76,13 +81,13 @@ const server = createServer(async (req,res) => {
       return res.end(`<!doctype html><html lang="${language}"><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>${t('Change password')} · Folio</title><link rel="stylesheet" href="/styles.css">
-        <script type="module" src="/password-settings.js"></script></head>
+        <script defer src="/signin.js?v=11"></script><script type="module" src="/password-settings.js?v=11"></script></head>
         <body class="auth"><main class="auth-card"><h1>${t('Change password')}</h1>
         <p>${t('You’ll stay signed in here. Other devices will need to sign in again.')}</p>
         <form class="stack" method="post" action="/password-settings" hidden>
-          <label>${t('Current password')}<input required name="current_password" type="password" autocomplete="current-password" maxlength="128"></label>
-          <label>${t('New password')}<input required name="new_password" type="password" autocomplete="new-password" minlength="12" maxlength="128"></label>
-          <label>${t('Confirm new password')}<input required name="confirm_password" type="password" autocomplete="new-password" minlength="12" maxlength="128"></label>
+          ${passwordField(t,'Current password','current_password','current-password')}
+          ${passwordField(t,'New password','new_password','new-password',12)}
+          ${passwordField(t,'Confirm new password','confirm_password','new-password',12)}
           <button class="primary">${t('Change password')}</button>
         </form><p role="status" id="password-status"></p><a class="secondary" href="${htmlEscape(back.href)}">${t('Back to Folio')}</a></main></body></html>`);
     }
@@ -132,7 +137,7 @@ const server = createServer(async (req,res) => {
       if (origin && !origins.has(origin)) throw new HttpError(403,'Origin is not allowed.');
       if (origin) res.setHeader('Access-Control-Allow-Origin',origin);
       if (req.method === 'OPTIONS') {
-        res.writeHead(204,{'Access-Control-Allow-Methods':'GET, POST, PUT, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Max-Age':'600'});
+        res.writeHead(204,{'Access-Control-Allow-Methods':'GET, POST, PUT, DELETE, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Max-Age':'600'});
         return res.end();
       }
       if (pathname === '/api/session' && req.method === 'POST') {
