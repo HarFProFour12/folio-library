@@ -147,7 +147,11 @@ test('five accounts share a PostgreSQL catalogue and can only loan one copy once
   assert.match(await changePage.text(),/Τρέχων κωδικός πρόσβασης/);
   assert.match(changePage.headers.get('content-security-policy'),/frame-ancestors 'none'/);
   const {ticket} = await ok('/me/password-link',session,'POST',{});
-  const newPassword = randomBytes(24).toString('base64url');
+  const newPassword = randomBytes(7).toString('base64url').slice(0,9);
+  assert.equal((await fetch(base+'/password-settings',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({ticket,current_password:account.password,new_password:newPassword.slice(0,8)})
+  })).status,400);
   const change = (current_password, headers={}) => fetch(base+'/password-settings',{
     method:'POST',headers:{'Content-Type':'application/json',...headers},
     body:JSON.stringify({ticket,current_password,new_password:newPassword})
