@@ -1,4 +1,4 @@
-import {translate} from './locale.js?v=10';
+import {translate} from './locale.js?v=11';
 
 const form = document.querySelector('form');
 const status = document.querySelector('#password-status');

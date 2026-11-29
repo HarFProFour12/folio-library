@@ -1,4 +1,11 @@
 const greek = {
+  'Delete permanently': 'Οριστική διαγραφή',
+  'Delete title permanently': 'Οριστική διαγραφή τίτλου',
+  'Delete “{title}” and all its copies and loan history? This cannot be undone.': 'Να διαγραφεί ο τίτλος «{title}» μαζί με όλα τα αντίτυπα και το ιστορικό δανεισμών του; Η διαγραφή δεν αναιρείται.',
+  'Title deleted permanently.': 'Ο τίτλος διαγράφηκε οριστικά.',
+  'Return all borrowed copies before deleting this title.': 'Επιστρέψτε όλα τα δανεισμένα αντίτυπα πριν διαγράψετε τον τίτλο.',
+  'This batch copy was permanently deleted. Skip it to continue.': 'Αυτό το αντίτυπο διαγράφηκε οριστικά. Παραλείψτε το για να συνεχίσετε.',
+
   'Account settings': 'Ρυθμίσεις λογαριασμού',
   'Profile picture': 'Φωτογραφία προφίλ',
   'Remove profile picture': 'Αφαίρεση φωτογραφίας προφίλ',

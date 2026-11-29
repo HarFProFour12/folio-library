@@ -1,8 +1,8 @@
-import qrcode from './vendor/qrcode-generator.js?v=10';
-import {readBatch, writeBatch, removeBatch} from './batch-store.js?v=10';
-import {API_ORIGIN, SIGNIN_CLIENT} from './config.js?v=10';
-import {aiCoverImage, barcode, coverImage, profileImage, recognize} from './capture.js?v=10';
-import {locale, normalizeLanguage, translate} from './locale.js?v=10';
+import qrcode from './vendor/qrcode-generator.js?v=11';
+import {readBatch, writeBatch, removeBatch} from './batch-store.js?v=11';
+import {API_ORIGIN, SIGNIN_CLIENT} from './config.js?v=11';
+import {aiCoverImage, barcode, coverImage, profileImage, recognize} from './capture.js?v=11';
+import {locale, normalizeLanguage, translate} from './locale.js?v=11';
 
 const requestedLanguage = new URLSearchParams(location.search).get('lang');
 let savedLanguage;
@@ -1192,7 +1192,8 @@ async function bookDetails(bookId) {
     (book.description?'<p>'+html(book.description)+'</p>':'')+
     '<p class="muted">'+t('Catalogued by {staff} on {date}',{staff:html(book.catalogued_by),date:niceDate(book.created_at)})+'</p>'+
     '<div class="actions">'+(book.archived_at?button(t('Restore title'),'restore:'+book.id):button(t('Add physical copy'),'copy-add:'+book.id,'primary','plus')+
-      button(t('Edit title'),'book-edit:'+book.id)+button(t('Archive title'),'archive:'+book.id,'danger'))+'</div>'+
+      button(t('Edit title'),'book-edit:'+book.id)+button(t('Archive title'),'archive:'+book.id,'danger'))+
+    (staff.can_delete_titles?button(t('Delete permanently'),'book-delete:'+book.id,'danger'):'')+'</div>'+
     '<h3>'+t('Physical copies')+'</h3>'+records+'</div>');
   const edit = $('[data-action^="book-edit"]',dialog);
   if (edit) edit.onclick = () => bookEditor(book);
@@ -1291,8 +1292,8 @@ async function chooseCopy(bookId) {
     (copies.filter(copy => copy.status==='available').map(copy => '<div class="row"><div><h3>'+html(copy.internal_code)+'</h3><small>'+copyDescription(copy)+'</small></div>'+
       button(t('Select'),'select-copy:'+copy.internal_code)+'</div>').join('') || empty(t('All copies are currently unavailable.')));
 }
-function confirmAction(title, message, label, handler) {
-  showDialog(title,'<form id="confirm-form" class="stack"><p>'+html(message)+'</p>'+formStatus+'<div class="actions"><button class="primary">'+html(label)+'</button>'+button(t('Cancel'),'close')+'</div></form>');
+function confirmAction(title, message, label, handler, kind='primary') {
+  showDialog(title,'<form id="confirm-form" class="stack"><p>'+html(message)+'</p>'+formStatus+'<div class="actions"><button class="'+kind+'">'+html(label)+'</button>'+button(t('Cancel'),'close')+'</div></form>');
   bindForm('#confirm-form',handler);
 }
 function changed(message) {
@@ -1346,6 +1347,14 @@ async function action(event) {
     if (action === 'book') await bookDetails(value);
     if (action === 'copy-add') copyEditor(value);
     if (action === 'copy-edit') copyEditor(null,await api('/copies/'+value));
+    if (action === 'book-delete') {
+      const title = $('#dialog-title').textContent;
+      confirmAction(t('Delete title permanently'),t('Delete “{title}” and all its copies and loan history? This cannot be undone.',{title}),
+        t('Delete permanently'),async () => {
+          await api('/books/'+value,{method:'DELETE'});
+          changed(t('Title deleted permanently.'));
+        },'danger');
+    }
     if (action === 'archive' || action === 'restore') {
       const archiving = action === 'archive';
       confirmAction(archiving?t('Archive title'):t('Restore title'),archiving?t('The title will move to the archived catalogue. Its copies and loan history will be retained.'):t('The title and its copies will reappear in the active catalogue.'),archiving?t('Archive title'):t('Restore title'),
