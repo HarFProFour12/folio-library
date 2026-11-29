@@ -1,6 +1,7 @@
-import {API_ORIGIN, SIGNIN_CLIENT} from './config.js?v=7';
-import {aiCoverImage, barcode, coverImage, recognize} from './capture.js?v=7';
-import {locale, normalizeLanguage, translate} from './locale.js?v=7';
+import {readBatch, writeBatch, removeBatch} from './batch-store.js?v=8';
+import {API_ORIGIN, SIGNIN_CLIENT} from './config.js?v=8';
+import {aiCoverImage, barcode, coverImage, recognize} from './capture.js?v=8';
+import {locale, normalizeLanguage, translate} from './locale.js?v=8';
 
 const requestedLanguage = new URLSearchParams(location.search).get('lang');
 let savedLanguage;
@@ -105,7 +106,7 @@ async function api(path, {method='GET',data,signal}={}) {
       method, credentials:'omit', cache:'no-store',
       headers:{...(session ? {Authorization:'Bearer '+session} : {}),...(data ? {'Content-Type':'application/json'} : {})},
       body:data ? JSON.stringify(data) : undefined,
-      signal: signal || AbortSignal.timeout(75000)
+      signal: signal ? AbortSignal.any([signal,AbortSignal.timeout(75000)]) : AbortSignal.timeout(75000)
     });
   } catch (error) {
     if (signal?.aborted) throw error;
@@ -167,7 +168,7 @@ async function submit(event,handler) {
   const status = $('.form-status',form);
   if (status) status.hidden = true;
   try {
-    await handler(Object.fromEntries(new FormData(form)));
+    await handler(Object.fromEntries(new FormData(form)),form,event);
   } catch (error) {
     report(error,form);
   } finally {
@@ -200,6 +201,8 @@ async function startSignIn() {
 }
 
 function signOutLocal(message=t('Signed out.')) {
+  closeBatch();
+  setBatchAvailable(false);
   session = null;
   staff = null;
   page = '';
@@ -229,6 +232,7 @@ function startWorkspace(profile) {
   $('#nav').innerHTML = pages.filter(([key]) => key !== 'staff' || staff.role === 'admin')
     .map(([key,label,glyph]) => '<a href="#'+key+'" data-page="'+key+'">'+icon(glyph)+html(label)+'</a>').join('');
   navigate();
+  checkBatch();
 }
 async function init() {
   const grant = new URLSearchParams(location.hash.slice(1)).get('code');
@@ -260,7 +264,7 @@ const bookRow = book => '<div class="row"><span class="record-icon">'+icon('book
 function dashboard(data) {
   const {stats,books,loans} = data;
   return '<div class="hero"><div><span class="overline">'+t('LIBRARY OVERVIEW')+'</span><h1>'+t('Library desk')+'</h1><p>'+t('Keep track of your collection and today’s circulation.')+'</p></div><div class="actions">'+
-    button(t('Add book'),'add','primary','plus')+button(t('Batch upload'),'batch-add')+link(t('Check out'),'#borrow','secondary','borrow')+'</div></div>'+
+    button(t('Add book'),'add','primary','plus')+batchEntry()+link(t('Check out'),'#borrow','secondary','borrow')+'</div></div>'+
     '<div class="metrics">'+metric(t('Physical copies'),stats.total,'book')+metric(t('Available'),stats.available,'check')+
     metric(t('Borrowed'),stats.borrowed,'borrow')+metric(t('Overdue'),stats.overdue,'clock')+'</div>'+
     '<div class="columns"><section class="panel"><div class="panel-head"><h2>'+t('Recently catalogued')+'</h2>'+link(t('Catalogue'),'#catalogue','text-button')+'</div><div class="rows">'+
@@ -270,7 +274,7 @@ function dashboard(data) {
 }
 
 function catalogue() {
-  return heading(t('Catalogue'),t('Search titles and manage their physical copies.'),button(t('Inventory CSV'),'export:inventory','secondary','download')+button(t('Add book'),'add','primary','plus')+button(t('Batch upload'),'batch-add'))+
+  return heading(t('Catalogue'),t('Search titles and manage their physical copies.'),button(t('Inventory CSV'),'export:inventory','secondary','download')+button(t('Add book'),'add','primary','plus')+batchEntry())+
     '<form id="catalogue-filter" class="panel filters"><label>'+t('Search')+'<input name="q" type="search" maxlength="240" placeholder="'+t('Title, author or B0001')+'"></label>'+
     '<label>'+t('Shelf')+'<select name="shelf"><option value="">'+t('All shelves')+'</option></select></label><label>'+t('Availability')+'<select name="status"><option value="">'+t('Any status')+'</option><option value="available">'+t('Available')+'</option><option value="borrowed">'+t('Borrowed')+'</option></select></label>'+
     '<label>'+t('Collection')+'<select name="archived"><option value="0">'+t('Active titles')+'</option><option value="1">'+t('Archived titles')+'</option></select></label><button class="secondary">'+t('Search')+'</button></form><p id="catalogue-count" class="muted" aria-live="polite"></p><div id="catalogue-list" class="catalogue"></div>';
@@ -330,7 +334,7 @@ async function navigate() {
     if (item.dataset.page === page) item.setAttribute('aria-current','page');
     else item.removeAttribute('aria-current');
   }
-  if (dialog.open) dialog.close();
+  if (dialog.open) { closeBatch(); dialog.close(); }
   if (page === 'catalogue') {
     view.innerHTML = catalogue();
     const form = $('#catalogue-filter');
@@ -403,37 +407,207 @@ const copyInputs = (copy={}) => '<label>'+t('Condition')+'<select name="conditio
 const shelfLabel = copy => copy.shelf_location ? t('Shelf')+' '+html(copy.shelf_location) : '';
 const copyDescription = copy => [shelfLabel(copy),html(t(copy.condition))].filter(Boolean).join(' · ');
 const fieldInput = (label,key,value,max,required=false) => '<label>'+t(label)+'<input name="'+key+'" maxlength="'+max+'" value="'+html(value)+'" '+(required?'required':'')+'></label>';
-function batchCoverPicker() {
+let savedBatch = false;
+let batchSession;
+
+const recognizingCovers = new WeakSet();
+
+const batchEntry = () => button(t(savedBatch?'Resume batch':'Batch upload'),'batch-add');
+
+function setBatchAvailable(value) {
+  savedBatch = value;
+  for (const control of view.querySelectorAll('[data-action=batch-add]')) control.textContent = t(value?'Resume batch':'Batch upload');
+}
+
+function batchOwner(profile) {
+  return apiOrigin+':'+profile.id;
+}
+
+async function checkBatch() {
+  const profile = staff;
+  if (!profile) return;
+  try {
+    const draft = await readBatch(batchOwner(profile));
+    if (staff === profile && !batchSession) setBatchAvailable(Boolean(draft));
+  } catch {
+    // The batch dialog reports storage errors when opened.
+  }
+}
+
+async function openBatch() {
+  if (batchSession || !staff) return;
+  if (!navigator.locks) throw new Error(t('This browser cannot safely resume batches.'));
+  const profile = staff;
+  const owner = batchOwner(profile);
+  const controller = {owner,active:true,ai:null,form:null};
+  batchSession = controller;
+  navigator.locks.request('folio-batch:'+owner,{ifAvailable:true},async lock => {
+    if (!lock) throw new Error(t('This batch is open in another tab.'));
+    if (staff !== profile || !controller.active) return;
+    const draft = await readBatch(owner);
+    if (!controller.active) return;
+    const finished = new Promise(resolve => { controller.release = resolve; });
+    controller.draft = draft;
+    if (draft) reviewCoverBatch(controller);
+    else batchCoverPicker(controller);
+    await finished;
+  }).catch(error => {
+    if (batchSession === controller) closeBatch();
+    report(error);
+  });
+}
+
+function closeBatch() {
+  const current = batchSession;
+  if (!current) return;
+  current.active = false;
+  current.ai?.abort();
+  Promise.resolve(current.pending).catch(() => {}).finally(() => current.release?.());
+  batchSession = undefined;
+}
+
+function persistBatch(current) {
+  if (!current.active || current.removing) return Promise.resolve();
+  const done = writeBatch(current.owner,structuredClone(current.draft));
+  current.pending = done;
+  done.then(() => {
+    if (current.active) setBatchAvailable(true);
+  },() => {});
+  return done.catch(() => {
+    throw new Error(t('Could not save the batch on this device.'));
+  });
+}
+
+function batchCoverPicker(current) {
+  const aiAction = staff.cover_ai ? '<button class="secondary" value="ai">'+t('Identify whole batch with AI')+'</button>'+
+    '<small>'+t('Batch AI sends the selected cover photos to Cloudflare.')+'</small>' : '';
   showDialog(t('Batch upload'),'<form id="batch-cover-form" class="stack">'+
     '<p>'+t('Select several cover photos. Review and save each book separately.')+'</p>'+
     '<label>'+t('Cover photos')+'<input type="file" accept="image/*" multiple required></label>'+
-    '<button class="primary">'+t('Start review')+'</button></form>');
-  const form = $('#batch-cover-form');
-  form.onsubmit = event => {
-    event.preventDefault();
-    if (busy) return;
+    formStatus+'<div class="actions"><button class="primary">'+t('Start review')+'</button>'+aiAction+'</div></form>');
+  bindForm('#batch-cover-form',async (_fields,form,event) => {
     const files = Array.from($('input',form).files);
-    if (files.length) reviewCoverBatch({files,index:0,saved:0,skipped:0});
-  };
+    current.draft = {items:files.map(file => ({file,key:crypto.randomUUID(),fields:{}})),index:0,saved:0,skipped:0};
+    await persistBatch(current);
+    if (!current.active) return;
+    reviewCoverBatch(current);
+    if (event.submitter?.value === 'ai') runBatchAi(current);
+  });
 }
 
-function reviewCoverBatch(batch) {
-  if (batch.index < batch.files.length) {
-    bookEditor(undefined,batch);
+async function discardBatch(current) {
+  if (current.removing) return;
+  current.removing = true;
+  current.ai?.abort();
+  try {
+    await (current.pending = removeBatch(current.owner));
+  } catch (error) {
+    current.removing = false;
+    throw error;
+  }
+  if (!current.active) return;
+  setBatchAvailable(false);
+  dialog.close();
+  closeBatch();
+}
+
+function reviewCoverBatch(current) {
+  const batch = current.draft;
+  if (batch.index < batch.items.length) {
+    bookEditor(undefined,current);
     return;
   }
+  current.ai?.abort();
+  current.pending = removeBatch(current.owner);
+  current.pending.then(() => { if (current.active) setBatchAvailable(false); }).catch(error => report(error));
   showDialog(t('Batch complete'),'<div class="stack"><p>'+t('{saved} saved · {skipped} skipped',{
     saved:number(batch.saved),skipped:number(batch.skipped)
   })+'</p>'+button(t('Done'),'close','primary')+'</div>');
 }
 
-function bookEditor(book,batch) {
+function updateBatchAi(current) {
+  if (!current.form?.isConnected) return;
+  const progress = $('[data-batch-progress]',current.form);
+  if (!progress) return;
+  const pending = current.draft.items.slice(current.draft.index);
+  const ready = pending.filter(item => item.suggestion).length;
+  const failed = pending.filter(item => item.aiFailed).length;
+  progress.textContent = t('{ready} ready · {failed} need review · {total} remaining',{
+    ready:number(ready),failed:number(failed),total:number(pending.length)
+  });
+  const run = $('[data-action=batch-ai]',current.form);
+  run.textContent = t(current.ai?'Pause AI':current.draft.aiStarted?'Continue AI':'Identify whole batch with AI');
+  run.disabled = !current.ai && (current.manualAi || !pending.some(item => item.file && !item.suggestion && !item.aiFailed));
+  current.updateRecognition?.();
+}
+
+async function runBatchAi(current) {
+  if (!current.active || current.removing || current.manualAi || !staff?.cover_ai) return;
+  if (current.ai) {
+    current.ai.abort();
+    return;
+  }
+  if (!navigator.onLine || document.hidden) {
+    showToast(t('Connect to the internet and keep Folio open to identify covers.'));
+    return;
+  }
+  const controller = new AbortController();
+  current.ai = controller;
+  current.draft.aiStarted = true;
+  updateBatchAi(current);
+  try {
+    await persistBatch(current);
+    for (const [index,item] of current.draft.items.entries()) {
+      if (controller.signal.aborted || !current.active || document.hidden || !navigator.onLine) break;
+      if (index < current.draft.index || !item.file || item.suggestion || item.aiFailed || recognizingCovers.has(item)) continue;
+      const file = item.file;
+      recognizingCovers.add(item);
+      try {
+        const image = await aiCoverImage(file).catch(() => null);
+        if (!image) {
+          item.aiFailed = true;
+        } else {
+          if (controller.signal.aborted || index < current.draft.index || item.file !== file) continue;
+          const suggestion = await api('/cover-ai',{method:'POST',data:{image},signal:controller.signal});
+          if (controller.signal.aborted || index < current.draft.index || item.file !== file) continue;
+          if (Object.values(suggestion).some(Boolean)) item.suggestion = suggestion;
+          else item.aiFailed = true;
+        }
+      } catch (error) {
+        if (controller.signal.aborted) break;
+        if (!error.status || !navigator.onLine || error.status === 429 || error.status >= 500) {
+          showToast(t(error.message));
+          break;
+        }
+        item.aiFailed = true;
+      } finally {
+        recognizingCovers.delete(item);
+      }
+      await persistBatch(current);
+      current.applySuggestion?.(item);
+      updateBatchAi(current);
+    }
+  } catch (error) {
+    report(error);
+  } finally {
+    current.ai = null;
+    updateBatchAi(current);
+  }
+}
+
+function bookEditor(book,current) {
+  const batch = current?.draft;
+  const item = batch?.items[batch.index];
+  const draft = item?.fields || book;
+  const progressPanel = current && staff.cover_ai ? '<div class="stack"><p data-batch-progress role="status"></p>'+
+    button('','batch-ai')+
+    '<small>'+t('Batch AI sends the selected cover photos to Cloudflare.')+'</small></div>' : '';
   const edit = Boolean(book);
   let cover = undefined;
   const batchProgress = batch ? '<p class="notice">'+html(t('Cover {current} of {total}',{
-    current:number(batch.index+1),total:number(batch.files.length)
-  }))+' · '+html(batch.files[batch.index].name)+'</p>' : '';
-  showDialog(edit?t('Edit title'):t('Add a book'),'<form id="book-form" class="stack">'+batchProgress+
+    current:number(batch.index+1),total:number(batch.items.length)
+  }))+' · '+html(item.file?.name || item.name)+'</p>' : '';
+  showDialog(edit?t('Edit title'):t('Add a book'),'<form id="book-form" class="stack">'+batchProgress+progressPanel+
     '<div class="panel stack"><div class="split">'+captureLabel(t('Photograph cover'),'cover-camera')+'<label>'+t('Choose cover image')+'<input id="cover-file" type="file" accept="image/*"></label></div>'+
     '<div class="split"><label>'+t('OCR language')+'<select id="ocr-language"><option value="eng">'+t('English')+'</option><option value="ell">'+t('Greek')+'</option><option value="eng+ell">'+t('English and Greek')+'</option></select></label>'+
     button(t('Read cover text'),'ocr')+'</div>'+
@@ -441,11 +615,11 @@ function bookEditor(book,batch) {
     '<p id="ocr-progress" class="muted" role="status"></p><label id="ocr-label" hidden>'+t('Detected text')+'<textarea id="ocr-text" readonly></textarea></label>'+
     '<img id="cover-preview" class="detail-cover" alt="'+t('Cover preview')+'" hidden>'+
     button(t('Remove cover'),'remove-cover','text-button')+'</div>'+
-    fieldInput('Title','title',book?.title,240,true)+fieldInput('Author','author',book?.author,240,true)+fieldInput('Publisher','publisher',book?.publisher,240)+
-    '<label>'+t('Description')+'<textarea name="description" maxlength="4000">'+html(book?.description)+'</textarea></label>'+
-    (edit?'':copyInputs())+formStatus+'<div id="duplicates" class="stack" hidden></div><div class="actions">'+
+    fieldInput('Title','title',draft?.title,240,true)+fieldInput('Author','author',draft?.author,240,true)+fieldInput('Publisher','publisher',draft?.publisher,240)+
+    '<label>'+t('Description')+'<textarea name="description" maxlength="4000">'+html(draft?.description)+'</textarea></label>'+
+    (edit?'':copyInputs(draft))+formStatus+'<div id="duplicates" class="stack" hidden></div><div class="actions">'+
     '<button type="submit" class="primary">'+(edit?t('Save changes'):t('Save book and copy'))+'</button>'+
-    (batch ? button(t('Skip cover'),'batch-skip','text-button') : '')+'</div></form>');
+    (batch ? button(t('Skip cover'),'batch-skip','text-button')+button(t('Discard batch'),'batch-discard','text-button') : '')+'</div></form>');
   const form = $('#book-form');
   if (language === 'el') $('#ocr-language',form).value = 'ell';
   const image = $('#cover-preview',form);
@@ -458,13 +632,16 @@ function bookEditor(book,batch) {
   let lastOcrTitle;
   function setRecognitionBusy(active) {
     readButton.disabled = active || !file;
-    if (aiButton) aiButton.disabled = active || !file;
+    if (aiButton) aiButton.disabled = active || !file || Boolean(current?.ai);
   }
   function updateCover(value) {
     image.hidden = !value;
     if (value) image.src = value;
     else image.removeAttribute('src');
   }
+  if (current) current.updateRecognition = () => {
+    if (aiButton) aiButton.disabled = Boolean(current.ai || current.manualAi || !file);
+  };
   updateCover(book?.cover_image);
   setRecognitionBusy(false);
   async function loadCover(selected) {
@@ -479,7 +656,9 @@ function bookEditor(book,batch) {
       if (context !== photoGeneration) return;
       cover = image;
       updateCover(cover);
-      status.textContent = t('Cover ready. Read the text or enter the details manually.');
+      status.textContent = t(item?.suggestion ? 'Review the AI suggestions before saving.' : item?.aiFailed
+        ? 'AI could not read this cover. Try a clearer photo or enter the details manually.'
+        : 'Cover ready. Read the text or enter the details manually.');
     } catch (error) {
       if (context === photoGeneration) status.textContent = t(error.message);
     } finally {
@@ -487,21 +666,69 @@ function bookEditor(book,batch) {
     }
   }
   for (const input of fileInputs) input.onchange = () => {
-    if (input.files[0]) loadCover(input.files[0]);
+    if (!input.files[0]) return;
+    if (item) {
+      item.file = input.files[0];
+      item.name = item.file.name;
+      delete item.suggestion;
+      delete item.appliedSuggestion;
+      delete item.aiFailed;
+      checkpoint();
+      updateBatchAi(current);
+    }
+    loadCover(input.files[0]);
   };
-  if (batch) {
-    loadCover(batch.files[batch.index]);
-    $('[data-action=batch-skip]',form).onclick = () => {
-      if (busy) return;
-      batch.skipped++;
-      batch.index++;
-      reviewCoverBatch(batch);
+  const checkpoint = () => {
+    if (!item || !current.active || !form.isConnected) return;
+    item.fields = Object.fromEntries(new FormData(form));
+    persistBatch(current).catch(error => report(error,form));
+  };
+  if (current) {
+    current.form = form;
+    current.applySuggestion = entry => {
+      if (entry === item && form.isConnected && entry.suggestion && !entry.appliedSuggestion) applySuggestion(entry.suggestion,true);
+    };
+    form.addEventListener('input',event => {
+      if (['title','author','publisher'].includes(event.target.name)) {
+        (item.edited ||= {})[event.target.name] = true;
+      }
+      checkpoint();
+    });
+    if (item.file) loadCover(item.file);
+    if (item.suggestion && !item.appliedSuggestion) applySuggestion(item.suggestion,true);
+    const run = $('[data-action=batch-ai]',form);
+    if (run) run.onclick = () => runBatchAi(current);
+    updateBatchAi(current);
+    $('[data-action=batch-skip]',form).onclick = async () => {
+      if (busy || !current.active || current.removing) return;
+      busy++;
+      try {
+        batch.skipped++;
+        batch.index++;
+        try { await persistBatch(current); }
+        catch (error) { batch.skipped--; batch.index--; throw error; }
+        if (current.active && form.isConnected) reviewCoverBatch(current);
+      } catch (error) { report(error,form); }
+      finally { busy--; }
+    };
+    $('[data-action=batch-discard]',form).onclick = () => {
+      if (busy || !window.confirm(t('Discard the unfinished batch on this device?'))) return;
+      discardBatch(current).catch(error => report(error,form));
     };
   }
   $('[data-action=remove-cover]',form).onclick = () => {
     photoGeneration++;
     file = undefined;
     cover = null;
+    if (item) {
+      item.name = item.file?.name || item.name;
+      item.file = null;
+      delete item.suggestion;
+      delete item.appliedSuggestion;
+      delete item.aiFailed;
+      checkpoint();
+      updateBatchAi(current);
+    }
     fileInputs.forEach(input => {input.value = '';});
     setRecognitionBusy(false);
     $('button[type=submit]',form).disabled = false;
@@ -510,7 +737,7 @@ function bookEditor(book,batch) {
     status.textContent = t('Cover removed.');
   };
   readButton.onclick = async () => {
-    if (!file || busy) return;
+    if (!file || busy || current?.ai || current?.removing || (item && recognizingCovers.has(item))) return;
     const context = photoGeneration;
     setRecognitionBusy(true);
     status.textContent = t('Loading OCR…');
@@ -526,6 +753,7 @@ function bookEditor(book,batch) {
         if (!form.elements.title.value && candidate) {
           lastOcrTitle = candidate.slice(0,240);
           form.elements.title.value = lastOcrTitle;
+          checkpoint();
         }
       }
       status.textContent = text ? t('Review the suggestion and complete the details before saving.') : t('No clear text was detected. Enter the details manually.');
@@ -536,40 +764,68 @@ function bookEditor(book,batch) {
     }
   };
 
+  function applySuggestion(suggestion, automatic = false) {
+    let applied = false;
+    for (const key of ['title','author','publisher']) {
+      const input = form.elements[key];
+      if ((!automatic || !item.edited?.[key]) && suggestion[key] &&
+          (!input.value.trim() || key === 'title' && input.value === lastOcrTitle)) {
+        input.value = suggestion[key];
+        applied = true;
+      }
+    }
+    if (applied) lastOcrTitle = undefined;
+    if (item) item.appliedSuggestion = true;
+    status.textContent = t(applied
+      ? 'Review the AI suggestions before saving.'
+      : Object.values(suggestion).some(Boolean)
+        ? 'AI found details. Clear a field to let AI suggest a replacement.'
+        : 'AI could not read this cover. Try a clearer photo or enter the details manually.');
+    checkpoint();
+  }
+
   if (aiButton) aiButton.onclick = async () => {
-    if (!file || busy) return;
+    if (!file || busy || current?.ai || current?.removing || (item && recognizingCovers.has(item))) return;
     const context = photoGeneration;
     setRecognitionBusy(true);
+    if (item) {
+      recognizingCovers.add(item);
+      current.manualAi = true;
+      updateBatchAi(current);
+    }
     status.textContent = t('Identifying the cover…');
     try {
       const image = await aiCoverImage(file);
       if (photoGeneration !== context || !form.isConnected || !dialog.open) return;
       const suggestion = await api('/cover-ai',{method:'POST',data:{image}});
       if (photoGeneration !== context || !form.isConnected || !dialog.open) return;
-      let applied = false;
-      for (const key of ['title','author','publisher']) {
-        const input = form.elements[key];
-        if (suggestion[key] && (!input.value.trim() || key === 'title' && input.value === lastOcrTitle)) {
-          input.value = suggestion[key];
-          applied = true;
-        }
+      if (item) {
+        item.suggestion = Object.values(suggestion).some(Boolean) ? suggestion : undefined;
+        item.aiFailed = !item.suggestion;
+        updateBatchAi(current);
       }
-      if (applied) lastOcrTitle = undefined;
-      status.textContent = t(applied
-        ? 'Review the AI suggestions before saving.'
-        : Object.values(suggestion).some(Boolean)
-          ? 'AI found details. Clear a field to let AI suggest a replacement.'
-          : 'AI could not read this cover. Try a clearer photo or enter the details manually.');
+      applySuggestion(suggestion);
     } catch (error) {
       if (photoGeneration === context) status.textContent = t(error.message);
     } finally {
+      if (item) {
+        recognizingCovers.delete(item);
+        current.manualAi = false;
+        updateBatchAi(current);
+      }
       if (photoGeneration === context) setRecognitionBusy(false);
     }
   };
 
   async function save(fields,override={}) {
+    if (item) {
+      if (current.removing) return;
+      item.fields = fields;
+      await persistBatch(current);
+      if (!current.active || current.removing) return;
+    }
     const result = await api(edit?'/books/'+book.id:'/books',{
-      method:edit?'PUT':'POST',data:{...fields,...override,cover_image:cover ?? null,keep_cover:cover===undefined,version:book?.version}
+      method:edit?'PUT':'POST',data:{...fields,...override,save_key:item?.key,cover_image:cover ?? null,keep_cover:cover===undefined,version:book?.version}
     });
     if (result.duplicates) {
       const box = $('#duplicates',form);
@@ -598,12 +854,14 @@ function bookEditor(book,batch) {
     if (batch) {
       batch.saved++;
       batch.index++;
+      try { await persistBatch(current); }
+      catch (error) { batch.saved--; batch.index--; throw error; }
       showToast(message);
       refresh();
-      if (dialog.open && form.isConnected) reviewCoverBatch(batch);
+      if (current.active && dialog.open && form.isConnected) reviewCoverBatch(current);
     } else changed(message);
   }
-  bindForm('#book-form',save);
+  bindForm('#book-form',fields => save(fields));
 }
 
 async function bookDetails(bookId) {
@@ -761,9 +1019,9 @@ async function action(event) {
   if (!control) return;
   const [action,value,extra] = control.dataset.action.split(':');
   try {
-    if (action === 'close') dialog.close();
+    if (action === 'close') { closeBatch(); dialog.close(); }
     if (action === 'add') bookEditor();
-    if (action === 'batch-add') batchCoverPicker();
+    if (action === 'batch-add') await openBatch();
     if (action === 'book') await bookDetails(value);
     if (action === 'copy-add') copyEditor(value);
     if (action === 'copy-edit') copyEditor(null,await api('/copies/'+value));
@@ -814,12 +1072,18 @@ $('#logout').onclick = async () => {
   signOutLocal(message);
 };
 document.addEventListener('click',action);
-dialog.addEventListener('close',() => { if (!dialog.open) $('#dialog-body').replaceChildren(); });
+dialog.addEventListener('close',() => {
+  if (!dialog.open) {
+    closeBatch();
+    $('#dialog-body').replaceChildren();
+  }
+});
 window.addEventListener('hashchange',navigate);
-window.addEventListener('offline',() => connection(t('Offline. The displayed inventory may be out of date. Changes require a connection.')));
+window.addEventListener('offline',() => { batchSession?.ai?.abort(); connection(t('Offline. The displayed inventory may be out of date. Changes require a connection.')); });
 window.addEventListener('online',() => { connection(t('Reconnecting…')); syncVisible(); });
 document.addEventListener('visibilitychange',() => {
-  if (!document.hidden) syncVisible();
+  if (document.hidden) batchSession?.ai?.abort();
+  else { checkBatch(); syncVisible(); }
 });
 async function syncVisible() {
   if (!staff || !navigator.onLine || busy || syncRunning) return;
@@ -863,7 +1127,7 @@ if ('serviceWorker' in navigator) {
   $('#app-update button').onclick = () => location.reload();
   navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(registration => {
     const check = () => {
-      if (!document.hidden && navigator.onLine) registration.update().catch(() => {});
+      if (!document.hidden && navigator.onLine) registration?.update().catch(() => {});
     };
     document.addEventListener('visibilitychange',check);
     window.addEventListener('pageshow',check);
