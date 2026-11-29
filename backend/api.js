@@ -68,26 +68,82 @@ export async function authenticate(req) {
   return {...user, hash};
 }
 
-export async function login(username, password, ip, challenge, rememberDevice) {
-  username = String(username ?? '').trim().toLowerCase();
-  if (!usernamePattern.test(username) || typeof password !== 'string' || password.length < 12 || password.length > 128) {
-    fail(401,'Incorrect username or password.');
-  }
+async function allowAttempts(keys,limit) {
   const {rows} = await query(`
     INSERT INTO login_limits(key,attempts,expires_at)
     SELECT key,1,now()+interval '15 minutes' FROM unnest($1::text[]) AS key ORDER BY key
     ON CONFLICT(key) DO UPDATE SET
       attempts=CASE WHEN login_limits.expires_at<=now() THEN 1 ELSE least(login_limits.attempts+1,1000) END,
       expires_at=CASE WHEN login_limits.expires_at<=now() THEN excluded.expires_at ELSE login_limits.expires_at END
-    RETURNING attempts`, [[digest('ip:'+ip),digest('user:'+username)]]);
-  if (rows.some(row => row.attempts > 15)) fail(429,'Too many sign-in attempts. Try again in 15 minutes.');
+    RETURNING attempts`, [keys]);
+  return rows.every(row => row.attempts <= limit);
+}
+
+async function accountProfile(db,userId) {
+  const {rows:[profile]} = await db.query('SELECT id,username,role,profile_image FROM librarians WHERE id=$1',[userId]);
+  return {...profile,cover_ai:coverAiEnabled()};
+}
+
+async function passwordLink(user) {
+  const secret = token();
+  await transaction(async db => {
+    await db.query('SELECT id FROM librarians WHERE id=$1 FOR UPDATE',[user.id]);
+    if (!(await db.query('SELECT 1 FROM sessions WHERE token_hash=$1 AND expires_at>now() FOR SHARE',[user.hash])).rowCount) {
+      fail(401,'Your session has expired. Sign in again.');
+    }
+    await db.query('DELETE FROM password_links WHERE expires_at<=now() OR session_hash=$1',[user.hash]);
+    await db.query("INSERT INTO password_links VALUES ($1,$2,now()+interval '5 minutes')",[digest(secret),user.hash]);
+  });
+  return {ticket:secret};
+}
+
+const passwordLinkQuery = `SELECT l.id,l.password_hash,s.token_hash FROM password_links p
+  JOIN sessions s ON s.token_hash=p.session_hash JOIN librarians l ON l.id=s.librarian_id
+  WHERE p.link_hash=$1 AND p.expires_at>now() AND s.expires_at>now() AND l.active`;
+
+export async function changePassword({ticket,current_password,new_password}={}) {
+  if (typeof ticket !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(ticket)) invalid('Open Password settings again from Folio.');
+  if (typeof new_password !== 'string' || new_password.length < 12 || new_password.length > 128) {
+    invalid('Use a new password with 12–128 characters.');
+  }
+  if (typeof current_password !== 'string' || current_password.length < 12 || current_password.length > 128) {
+    invalid('Your current password is incorrect.');
+  }
+  if (current_password === new_password) invalid('Choose a password different from your current one.');
+  const key = digest(ticket);
+  const {rows:[account]} = await query(passwordLinkQuery,[key]);
+  if (!account) invalid('Open Password settings again from Folio.');
+  const limitKey = digest('password-change:'+account.id);
+  if (!await allowAttempts([limitKey],8)) fail(429,'Too many password attempts. Try again in 15 minutes.');
+  if (!await verifyPassword(current_password,account.password_hash)) invalid('Your current password is incorrect.');
+  const replacement = await hashPassword(new_password);
+  await transaction(async db => {
+    await db.query('SELECT id FROM librarians WHERE id=$1 FOR UPDATE',[account.id]);
+    const {rows:[current]} = await db.query(passwordLinkQuery+' FOR UPDATE OF s',[key]);
+    if (!current || current.password_hash !== account.password_hash) invalid('Open Password settings again from Folio.');
+    await db.query('UPDATE librarians SET password_hash=$2 WHERE id=$1',[account.id,replacement]);
+    await db.query('DELETE FROM sessions WHERE librarian_id=$1 AND token_hash<>$2',[account.id,account.token_hash]);
+    await db.query('DELETE FROM login_grants WHERE librarian_id=$1',[account.id]);
+    await db.query('DELETE FROM password_links WHERE session_hash=$1',[account.token_hash]);
+    await db.query('DELETE FROM login_limits WHERE key=$1',[limitKey]);
+  });
+}
+
+export async function login(username, password, ip, challenge, rememberDevice) {
+  username = String(username ?? '').trim().toLowerCase();
+  if (!usernamePattern.test(username) || typeof password !== 'string' || password.length < 12 || password.length > 128) {
+    fail(401,'Incorrect username or password.');
+  }
+  if (!await allowAttempts([digest('ip:'+ip),digest('user:'+username)],15)) {
+    fail(429,'Too many sign-in attempts. Try again in 15 minutes.');
+  }
   const {rows:[user]} = await query('SELECT id,password_hash,active FROM librarians WHERE username=$1',[username]);
   const valid = await verifyPassword(password,user?.password_hash);
   if (!valid || !user?.active) fail(401,'Incorrect username or password.');
   const secret = token();
   await transaction(async db => {
-    const {rows:[current]} = await db.query('SELECT active,password_hash FROM librarians WHERE id=$1 FOR UPDATE',[user.id]);
-    if (!current.active || current.password_hash !== user.password_hash) fail(401,'Incorrect username or password.');
+    const {rows:[current]} = await db.query('SELECT active,password_hash,username FROM librarians WHERE id=$1 FOR UPDATE',[user.id]);
+    if (!current.active || current.username !== username || current.password_hash !== user.password_hash) fail(401,'Incorrect username or password.');
     await db.query(`INSERT INTO login_grants(code_hash,challenge,librarian_id,expires_at,remember_device)
       VALUES ($1,$2,$3,now()+interval '2 minutes',$4)`,[digest(secret),challenge,user.id,rememberDevice]);
     await db.query('DELETE FROM sessions WHERE expires_at<=now()');
@@ -119,7 +175,30 @@ export async function route(req, path, params, user) {
     try { data = JSON.parse(body); } catch { invalid('Invalid JSON.'); }
     if (!data || typeof data !== 'object' || Array.isArray(data)) invalid('Expected an object.');
   }
-  if (read && path === '/me') return {id:user.id, username:user.username, role:user.role, cover_ai:coverAiEnabled()};
+  if (read && path === '/me') return accountProfile({query},user.id);
+  if (method === 'POST' && path === '/me/password-link') return passwordLink(user);
+  if (method === 'PUT' && path === '/me') {
+    const username = field(data,'username','Username',40).toLowerCase();
+    if (!usernamePattern.test(username)) invalid('Use 3–40 letters, digits, dots, hyphens or underscores.');
+    const image = data.profile_image;
+    if (image !== undefined && image !== null && (typeof image !== 'string' || image.length > 32768 || !isCoverPhoto(image))) {
+      invalid('Choose a valid profile picture.');
+    }
+    try {
+      return await transaction(async db => {
+        await db.query('SELECT id FROM librarians WHERE id=$1 FOR UPDATE',[user.id]);
+        if (!(await db.query('SELECT 1 FROM sessions WHERE token_hash=$1 AND expires_at>now() FOR SHARE',[user.hash])).rowCount) {
+          fail(401,'Your session has expired. Sign in again.');
+        }
+        await db.query('UPDATE librarians SET username=$2,profile_image=CASE WHEN $3 THEN $4 ELSE profile_image END WHERE id=$1',
+          [user.id,username,image !== undefined,image ?? null]);
+        return accountProfile(db,user.id);
+      });
+    } catch (error) {
+      if (error.code === '23505') conflict('That username is already in use.');
+      throw error;
+    }
+  }
   if (method === 'POST' && path === '/cover-ai') {
     if (!coverAiEnabled()) fail(503,'AI cover identification is not configured. Use OCR or enter the details manually.');
     if (!isCoverPhoto(data.image)) invalid('Choose a valid JPEG cover photo for AI.');

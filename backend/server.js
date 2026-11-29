@@ -1,6 +1,6 @@
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
-import {authenticate, HttpError, login, readBody, route} from './api.js';
+import {authenticate, changePassword, HttpError, login, readBody, route} from './api.js';
 import {digest, token, transaction} from './db.js';
 import {normalizeLanguage, translate} from '../frontend/locale.js';
 import {vendorAssets} from '../scripts/vendor-assets.js';
@@ -17,7 +17,7 @@ const origins = new Set([app.origin,standalone.origin]);
 const assets = new Map([
   ['/', ['index.html','text/html']], ['/index.html',['index.html','text/html']],
   ['/styles.css',['styles.css','text/css']], ['/app.js',['app.js','text/javascript']],
-  ['/config.js',['config.js','text/javascript']], ['/signin.js',['signin.js','text/javascript']], ['/sw.js',['sw.js','text/javascript']],
+  ['/config.js',['config.js','text/javascript']], ['/signin.js',['signin.js','text/javascript']], ['/password-settings.js',['password-settings.js','text/javascript']], ['/sw.js',['sw.js','text/javascript']],
   ['/capture.js',['capture.js','text/javascript']], ['/batch-store.js',['batch-store.js','text/javascript']], ['/locale.js',['locale.js','text/javascript']], ['/manifest.webmanifest',['manifest.webmanifest','application/manifest+json']],
   ...[180,192,512].map(size => ['/assets/icon-'+size+'.png',['assets/icon-'+size+'.png','image/png']])
 ]);
@@ -67,6 +67,38 @@ const server = createServer(async (req,res) => {
   try {
     const {pathname,searchParams} = new URL(req.url,'http://localhost');
     if (pathname === '/health' && req.method === 'GET') return json(200,{ok:true});
+    if (pathname === '/password-settings' && req.method === 'GET') {
+      const language = normalizeLanguage(searchParams.get('lang'));
+      const t = message => htmlEscape(translate(language,message));
+      const back = new URL(searchParams.get('client') === 'standalone' ? standalone : app);
+      back.searchParams.set('lang',language);
+      res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':csp});
+      return res.end(`<!doctype html><html lang="${language}"><head><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>${t('Change password')} · Folio</title><link rel="stylesheet" href="/styles.css">
+        <script type="module" src="/password-settings.js"></script></head>
+        <body class="auth"><main class="auth-card"><h1>${t('Change password')}</h1>
+        <p>${t('You’ll stay signed in here. Other devices will need to sign in again.')}</p>
+        <form class="stack" method="post" action="/password-settings" hidden>
+          <label>${t('Current password')}<input required name="current_password" type="password" autocomplete="current-password" maxlength="128"></label>
+          <label>${t('New password')}<input required name="new_password" type="password" autocomplete="new-password" minlength="12" maxlength="128"></label>
+          <label>${t('Confirm new password')}<input required name="confirm_password" type="password" autocomplete="new-password" minlength="12" maxlength="128"></label>
+          <button class="primary">${t('Change password')}</button>
+        </form><p role="status" id="password-status"></p><a class="secondary" href="${htmlEscape(back.href)}">${t('Back to Folio')}</a></main></body></html>`);
+    }
+    if (pathname === '/password-settings' && req.method === 'POST') {
+      if ((req.headers.origin && req.headers.origin !== standalone.origin) ||
+          (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin')) {
+        throw new HttpError(403,'Open the password settings page first.');
+      }
+      if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) throw new HttpError(415,'Expected JSON.');
+      const body = await readBody(req,4096);
+      let data;
+      try { data = JSON.parse(body); } catch { throw new HttpError(400,'Invalid JSON.'); }
+      if (!data || typeof data !== 'object' || Array.isArray(data)) throw new HttpError(400,'Expected an object.');
+      await changePassword(data);
+      return json(200,{});
+    }
     if (pathname === '/signin') {
       let challenge = searchParams.get('challenge') ?? '';
       const clientType = value => value === 'standalone' ? 'standalone' : 'web';
