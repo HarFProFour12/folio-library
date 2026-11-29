@@ -10,6 +10,7 @@ export const vendorAssets = new Map([
   ['tesseract-core-lstm.wasm.js','tesseract.js-core/tesseract-core-lstm.wasm.js'],
   ['tesseract-core-simd-lstm.wasm.js','tesseract.js-core/tesseract-core-simd-lstm.wasm.js'],
   ['tesseract-core.LICENSE.txt','tesseract.js-core/LICENSE'],
+  ['qrcode-generator.js','qrcode-generator/dist/qrcode.mjs'],
   ['zxing-browser.min.js','@zxing/browser/umd/zxing-browser.min.js'],
   ['zxing-browser.LICENSE.txt','@zxing/browser/LICENSE'],
   ['zxing-library.LICENSE.txt','@zxing/library/LICENSE'],
