@@ -1,8 +1,8 @@
-import qrcode from './vendor/qrcode-generator.js?v=11';
-import {readBatch, writeBatch, removeBatch} from './batch-store.js?v=11';
-import {API_ORIGIN, SIGNIN_CLIENT} from './config.js?v=11';
-import {aiCoverImage, barcode, coverImage, profileImage, recognize} from './capture.js?v=11';
-import {locale, normalizeLanguage, translate} from './locale.js?v=11';
+import qrcode from './vendor/qrcode-generator.js?v=12';
+import {readBatch, writeBatch, removeBatch} from './batch-store.js?v=12';
+import {API_ORIGIN, SIGNIN_CLIENT} from './config.js?v=12';
+import {aiCoverImage, barcode, coverImage, profileImage, recognize} from './capture.js?v=12';
+import {locale, normalizeLanguage, translate} from './locale.js?v=12';
 
 const requestedLanguage = new URLSearchParams(location.search).get('lang');
 let savedLanguage;
@@ -94,6 +94,10 @@ let renderSignature = '';
 let circulationSnapshot;
 let syncRunning = false;
 
+let coverWarningDay;
+const utcDay = () => new Date().toISOString().slice(0,10);
+const coverWarning = 'Folio is close to Cloudflare’s daily free AI limit.';
+
 async function api(path, {method='GET',data,signal}={}) {
   if (!apiOrigin) throw new Error(t('The library API has not been configured.'));
   if (!navigator.onLine) {
@@ -125,6 +129,10 @@ async function api(path, {method='GET',data,signal}={}) {
     throw error;
   }
   connection();
+  if (response.headers.get('X-Folio-AI-Allowance') === 'near-limit' && coverWarningDay !== utcDay()) {
+    coverWarningDay = utcDay();
+    showToast(t(coverWarning));
+  }
   return response.headers.get('content-type')?.startsWith('text/csv') ? response.blob() : response.json();
 }
 
@@ -641,6 +649,8 @@ function updateBatchAi(current) {
   progress.textContent = t('{ready} ready · {failed} need review · {total} remaining',{
     ready:number(ready),failed:number(failed),total:number(pending.length)
   });
+  const warning = $('[data-cover-warning]',current.form);
+  warning.hidden = coverWarningDay !== utcDay();
   const run = $('[data-action=batch-ai]',current.form);
   run.textContent = t(current.ai?'Pause AI':current.draft.aiStarted?'Continue AI':'Identify whole batch with AI');
   run.disabled = !current.ai && (current.manualAi || !pending.some(item => item.file && !item.suggestion && !item.aiFailed));
@@ -703,7 +713,8 @@ async function runBatchAi(current) {
 
 function batchAiPanel() {
   if (!staff.cover_ai) return '';
-  return '<div class="stack"><p data-batch-progress role="status"></p>'+button('','batch-ai')+
+  return '<div class="stack"><p data-batch-progress role="status"></p>'+
+    '<p class="notice" data-cover-warning hidden>'+t(coverWarning)+'</p>'+button('','batch-ai')+
     '<small>'+t('Batch AI sends the selected cover photos to Cloudflare.')+'</small></div>';
 }
 

@@ -1,4 +1,5 @@
 const greek = {
+  'Folio is close to Cloudflare’s daily free AI limit.': 'Το Folio πλησιάζει το ημερήσιο δωρεάν όριο ΤΝ του Cloudflare.',
   'Delete permanently': 'Οριστική διαγραφή',
   'Delete title permanently': 'Οριστική διαγραφή τίτλου',
   'Delete “{title}” and all its copies and loan history? This cannot be undone.': 'Να διαγραφεί ο τίτλος «{title}» μαζί με όλα τα αντίτυπα και το ιστορικό δανεισμών του; Η διαγραφή δεν αναιρείται.',
