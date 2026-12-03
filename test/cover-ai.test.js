@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {identifyCover,isCoverPhoto,parseCoverSuggestion} from '../backend/cover-ai.js';
+import {estimateCoverUsage,identifyCover,isCoverPhoto,parseCoverSuggestion} from '../backend/cover-ai.js';
 
 const sample = 'data:image/jpeg;base64,'+Buffer.from([255,216,255,224,255,217]).toString('base64');
 
@@ -22,6 +22,7 @@ test('AI suggestions preserve Greek text and omit uncertain or invalid fields', 
 });
 
 test('Workers AI receives only the cover and fixed prompt and can refuse at its quota', async () => {
+  let usage;
   const result = await identifyCover(sample,async (url,options) => {
     assert.match(url,/^https:\/\/api\.cloudflare\.com\/client\/v4\/accounts\/[^/]+\/ai\/run\/@cf\/google\/gemma-4-26b-a4b-it$/);
     const body = JSON.parse(options.body);
@@ -31,8 +32,10 @@ test('Workers AI receives only the cover and fixed prompt and can refuse at its 
     assert.equal(body.chat_template_kwargs.enable_thinking,false);
     assert.equal(body.messages[0].content.length,2);
     assert.deepEqual(body.messages[0].content[1],{type:'image_url',image_url:{url:sample}});
-    return Response.json({success:true,result:{choices:[{message:{content:JSON.stringify({title:'Ο Χάρι Πότερ'})}}]}});
-  });
+    return Response.json({success:true,result:{usage:{prompt_tokens:1200,completion_tokens:100},choices:[{message:{content:JSON.stringify({title:'Ο Χάρι Πότερ'})}}]}});
+  },value => { usage = value; });
+  assert.equal(usage,13636500);
+  assert.equal(estimateCoverUsage(undefined),0);
   assert.deepEqual(result,{title:'Ο Χάρι Πότερ',author:null,publisher:null});
   assert.equal(await identifyCover(sample,async () => new Response(null,{status:429})),null);
 });
