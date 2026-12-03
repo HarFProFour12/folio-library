@@ -1,4 +1,4 @@
-import {coverAiEnabled, identifyCover, isCoverPhoto, reserveCoverRequest} from './cover-ai.js';
+import {coverAiEnabled, identifyCover, isCoverPhoto, recordCoverUsage} from './cover-ai.js';
 import {digest, hashPassword, query, token, transaction, usernamePattern, verifyPassword} from './db.js';
 
 export const PASSWORD_MIN_LENGTH = 9;
@@ -207,16 +207,19 @@ export async function route(req, path, params, user) {
   if (method === 'POST' && path === '/cover-ai') {
     if (!coverAiEnabled()) fail(503,'AI cover identification is not configured. Use OCR or enter the details manually.');
     if (!isCoverPhoto(data.image)) invalid('Choose a valid JPEG cover photo for AI.');
-    const quotaMessage = 'The AI cover limit is reached. Use OCR or try again tomorrow.';
-    if (!await reserveCoverRequest()) fail(429,quotaMessage);
     let suggestion;
+    let nearLimit = false;
     try {
-      suggestion = await identifyCover(data.image);
+      suggestion = await identifyCover(data.image,fetch,async usage => {
+        if (!usage) return;
+        try { nearLimit = await recordCoverUsage(usage); }
+        catch (error) { console.warn('Could not record cover AI usage:',error.code || error.name); }
+      });
     } catch {
       fail(502,'AI could not identify this cover right now. Use OCR or enter the details manually.');
     }
     if (!suggestion) fail(429,'AI is busy or at its usage limit. Use OCR or try again later.');
-    return suggestion;
+    return {suggestion,nearLimit};
   }
   if (method === 'POST' && path === '/logout') {
     await query('DELETE FROM sessions WHERE token_hash=$1',[user.hash]);

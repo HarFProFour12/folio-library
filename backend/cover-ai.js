@@ -35,15 +35,22 @@ export function parseCoverSuggestion(content) {
   }));
 }
 
-export async function reserveCoverRequest() {
-  const {rowCount} = await query(`
-    INSERT INTO cover_ai_quota(day, requests) VALUES ((now() AT TIME ZONE 'UTC')::date,1)
-    ON CONFLICT(day) DO UPDATE SET requests=cover_ai_quota.requests+1
-    WHERE cover_ai_quota.requests<300`);
-  return rowCount === 1;
+export function estimateCoverUsage(usage) {
+  const {prompt_tokens:input,completion_tokens:output} = usage ?? {};
+  if (![input,output].every(value => Number.isSafeInteger(value) && value >= 0 && value <= 256000)) return 0;
+  // Workers AI lists the rates for this model in Neurons per million tokens.
+  return input * 9091 + output * 27273;
 }
 
-export async function identifyCover(image, request = fetch) {
+export async function recordCoverUsage(microneurons) {
+  const {rows:[usage]} = await query(`
+    INSERT INTO cover_ai_usage(day,microneurons) VALUES ((now() AT TIME ZONE 'UTC')::date,$1)
+    ON CONFLICT(day) DO UPDATE SET microneurons=cover_ai_usage.microneurons+excluded.microneurons
+    RETURNING microneurons >= 8000000000 AS near_limit`,[microneurons]);
+  return usage.near_limit;
+}
+
+export async function identifyCover(image, request = fetch, onUsage = () => {}) {
   const endpoint = 'https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID+'/ai/run/'+model;
   const response = await request(endpoint,{
     method:'POST',
@@ -68,6 +75,7 @@ export async function identifyCover(image, request = fetch) {
     console.warn('Cover AI provider rejected request',response.status,Number.isInteger(code) ? code : '');
     throw new Error('Cloudflare rejected the cover request');
   }
+  await onUsage(estimateCoverUsage(completion?.result?.usage ?? completion?.usage));
   const choice = completion?.result?.choices?.[0];
   const content = choice?.message?.content ?? completion?.result?.response;
   try {

@@ -166,6 +166,13 @@ const server = createServer(async (req,res) => {
         throw new HttpError(403,'Open the API-hosted Folio workspace to manage account credentials.');
       }
       const result = await route(req,pathname.slice(4),searchParams,user);
+      if (pathname === '/api/cover-ai') {
+        if (result.nearLimit) {
+          res.setHeader('X-Folio-AI-Allowance','near-limit');
+          res.setHeader('Access-Control-Expose-Headers','X-Folio-AI-Allowance');
+        }
+        return json(200,result.suggestion);
+      }
       if (result?.filename && result?.csv) {
         res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="'+result.filename+'"'});
         return res.end('\uFEFF'+result.csv);
