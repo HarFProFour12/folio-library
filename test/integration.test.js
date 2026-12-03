@@ -72,11 +72,12 @@ test('five accounts share a PostgreSQL catalogue and can only loan one copy once
   const book = await ok('/books',sessions[1],'POST',record);
   assert.match(book.internal_code,/^B\d{4,}$/);
   const save_key = randomUUID();
-  const matches = await ok('/books',sessions[2],'POST',{...record,title:record.title.toUpperCase(),save_key});
-  assert.equal(matches.duplicates[0].id,book.id);
-  const saveCopy = () => ok('/books',sessions[2],'POST',{condition:'Good',existing_id:book.id,save_key});
+  const saveCopy = () => ok('/books',sessions[2],'POST',{
+    title:record.title.toUpperCase(),author:'Different author',condition:'Good',save_key
+  });
   const [secondCopy,retry] = await Promise.all([saveCopy(),saveCopy()]);
   assert.deepEqual(retry,secondCopy);
+  assert.equal(secondCopy.id,book.id);
   assert.notEqual(book.internal_code,secondCopy.internal_code);
   const details = await ok('/books/'+book.id,sessions[3]);
   assert.equal(details.copies.length,2);
@@ -87,6 +88,15 @@ test('five accounts share a PostgreSQL catalogue and can only loan one copy once
   assert.equal(edited.condition,'Fair');
   const withoutShelf = await ok('/books',sessions[3],'POST',{title:'Unshelved '+suffix,author:'Library Test',condition:'Good',save_key});
   assert.equal((await ok('/copies/'+withoutShelf.internal_code,sessions[3])).shelf_location,null);
+  const title = 'Concurrent title '+suffix;
+  const concurrent = await Promise.all([title,title.toUpperCase()].map((name,index) =>
+    ok('/books',sessions[index],'POST',{title:name,author:'Author '+index,condition:'Good'})
+  ));
+  assert.equal(concurrent[0].id,concurrent[1].id);
+  assert.notEqual(concurrent[0].internal_code,concurrent[1].internal_code);
+  const distinct = await ok('/books',sessions[2],'POST',{title,author:'Separate title',condition:'Good',confirm_distinct:true});
+  const ambiguous = await ok('/books',sessions[2],'POST',{title,author:'Another author',condition:'Good'});
+  assert.deepEqual(ambiguous.duplicates.map(match => match.id),[concurrent[0].id,distinct.id]);
   assert.equal((await ok('/books?q='+book.internal_code+'&shelf=QA-1&status=available',sessions[4])).books[0].id,book.id);
   await ok('/books/'+book.id,sessions[1],'PUT',{...record,version:details.version,keep_cover:true});
   assert.equal((await call('/books/'+book.id,sessions[2],'PUT',{...record,version:details.version})).status,409);
