@@ -39,6 +39,9 @@ function copyFields(data) {
   if (!['Excellent','Good','Fair','Poor'].includes(data.condition)) invalid('Choose a condition.');
   return [shelf, data.condition];
 }
+const lockBookTitle = (db,title) =>
+  db.query("SELECT pg_advisory_xact_lock(31754,hashtext(lower($1)))",[title]);
+
 function bookFields(data) {
   const cover = field(data, 'cover_image', 'Cover image', 220000, false);
   if (cover && !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(cover)) invalid('Upload a JPEG cover.');
@@ -278,11 +281,19 @@ export async function route(req, path, params, user) {
         if (!book) missing('Active title');
       } else {
         const values = bookFields(data);
-        await db.query("SELECT pg_advisory_xact_lock(hashtext(lower($1)),hashtext(lower($2)))",values.slice(0,2));
-        const {rows:matches} = await db.query('SELECT id,title,author,archived_at FROM books WHERE lower(title)=lower($1) AND lower(author)=lower($2) ORDER BY id',values.slice(0,2));
-        if (matches.length && data.confirm_distinct !== true) return {duplicates:matches};
-        ({rows:[book]} = await db.query(`INSERT INTO books(title,author,publisher,description,cover_image,created_by)
-          VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,[...values,user.id]));
+        await lockBookTitle(db,values[0]);
+        if (data.confirm_distinct !== true) {
+          const {rows:matches} = await db.query(
+            'SELECT id,title,author,archived_at FROM books WHERE lower(title)=lower($1) ORDER BY id FOR UPDATE',[values[0]]
+          );
+          const active = matches.filter(match => !match.archived_at);
+          if (active.length === 1) book = {id:active[0].id};
+          else if (matches.length) return {duplicates:matches};
+        }
+        if (!book) {
+          ({rows:[book]} = await db.query(`INSERT INTO books(title,author,publisher,description,cover_image,created_by)
+            VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,[...values,user.id]));
+        }
       }
       const {rows:[created]} = await db.query('INSERT INTO copies(book_id,shelf_location,condition) VALUES ($1,$2,$3) RETURNING internal_code',[book.id,...copy]);
       if (saveKey) await db.query('INSERT INTO batch_book_saves VALUES ($1,$2,$3,$4)',[user.id,saveKey,book.id,created.internal_code]);
@@ -316,11 +327,14 @@ export async function route(req, path, params, user) {
     }
     if (method === 'PUT' && !bookMatch[2]) {
       const values = bookFields(data);
-      const {rowCount} = await query(`UPDATE books SET title=$1,author=$2,publisher=$3,description=$4,
-        cover_image=CASE WHEN $8 THEN cover_image ELSE $5 END,version=version+1
-        WHERE id=$6 AND version=$7 AND archived_at IS NULL`,[...values,bookId,id(data.version),data.keep_cover === true]);
-      if (!rowCount) conflict('This title changed. Reopen it before editing.');
-      return {};
+      return transaction(async db => {
+        await lockBookTitle(db,values[0]);
+        const {rowCount} = await db.query(`UPDATE books SET title=$1,author=$2,publisher=$3,description=$4,
+          cover_image=CASE WHEN $8 THEN cover_image ELSE $5 END,version=version+1
+          WHERE id=$6 AND version=$7 AND archived_at IS NULL`,[...values,bookId,id(data.version),data.keep_cover === true]);
+        if (!rowCount) conflict('This title changed. Reopen it before editing.');
+        return {};
+      });
     }
     if (method === 'POST' && bookMatch[2]) {
       return transaction(async db => {

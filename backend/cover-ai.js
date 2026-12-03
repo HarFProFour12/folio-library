@@ -39,7 +39,7 @@ export async function reserveCoverRequest() {
   const {rowCount} = await query(`
     INSERT INTO cover_ai_quota(day, requests) VALUES ((now() AT TIME ZONE 'UTC')::date,1)
     ON CONFLICT(day) DO UPDATE SET requests=cover_ai_quota.requests+1
-    WHERE cover_ai_quota.requests<100`);
+    WHERE cover_ai_quota.requests<300`);
   return rowCount === 1;
 }
 
